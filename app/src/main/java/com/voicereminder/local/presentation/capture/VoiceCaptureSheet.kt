@@ -88,10 +88,13 @@ fun VoiceCaptureSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (draft.editingReminderId != null) "Edit Reminder" else "Voice / Smart Reminder",
+                    text = if (draft.editingReminderId != null) "Edit Reminder" else "Smart Reminder",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = { if (isListening) onStopListening() else onStartListening() }
                 ) {
