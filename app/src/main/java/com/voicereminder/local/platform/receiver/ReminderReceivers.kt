@@ -39,9 +39,19 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                         isAdvance = isAdvance,
                         advanceMinutes = advanceMinutes
                     )
+                    app.container.geminiTtsAudioManager.playAlarmAnnouncement(
+                        title = reminder.title,
+                        isAdvance = isAdvance,
+                        advanceMinutes = advanceMinutes
+                    )
                 } else if (reminder == null && fallbackTitle.isNotBlank()) {
                     app.container.androidAlarmSchedulerAdapter.postFiredReminderNotification(
                         reminderId = reminderId,
+                        title = fallbackTitle,
+                        isAdvance = isAdvance,
+                        advanceMinutes = advanceMinutes
+                    )
+                    app.container.geminiTtsAudioManager.playAlarmAnnouncement(
                         title = fallbackTitle,
                         isAdvance = isAdvance,
                         advanceMinutes = advanceMinutes

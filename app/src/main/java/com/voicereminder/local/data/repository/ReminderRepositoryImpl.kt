@@ -59,6 +59,7 @@ class SharedPrefsPreferencesRepository(context: Context) : PreferencesRepository
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val defaultAdvanceFlow = MutableStateFlow(getDefaultAdvanceMinutes())
     private val geminiHybridEnabledFlow = MutableStateFlow(isGeminiHybridEnabled())
+    private val geminiTtsEnabledFlow = MutableStateFlow(isGeminiTtsEnabled())
 
     override fun observeDefaultAdvanceMinutes(): Flow<Int> = defaultAdvanceFlow.asStateFlow()
 
@@ -111,6 +112,34 @@ class SharedPrefsPreferencesRepository(context: Context) : PreferencesRepository
         prefs.edit().putString(KEY_GEMINI_MODEL_ID, clean).apply()
     }
 
+    override fun observeGeminiTtsEnabled(): Flow<Boolean> = geminiTtsEnabledFlow.asStateFlow()
+
+    override fun isGeminiTtsEnabled(): Boolean =
+        prefs.getBoolean(KEY_GEMINI_TTS_ENABLED, true)
+
+    override fun setGeminiTtsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GEMINI_TTS_ENABLED, enabled).apply()
+        geminiTtsEnabledFlow.value = enabled
+    }
+
+    override fun getGeminiTtsModelId(): String =
+        prefs.getString(KEY_GEMINI_TTS_MODEL_ID, DEFAULT_GEMINI_TTS_MODEL_ID)?.trim()
+            .takeIf { !it.isNullOrBlank() } ?: DEFAULT_GEMINI_TTS_MODEL_ID
+
+    override fun setGeminiTtsModelId(modelId: String) {
+        val clean = modelId.trim().ifBlank { DEFAULT_GEMINI_TTS_MODEL_ID }
+        prefs.edit().putString(KEY_GEMINI_TTS_MODEL_ID, clean).apply()
+    }
+
+    override fun getGeminiTtsVoice(): String =
+        prefs.getString(KEY_GEMINI_TTS_VOICE, DEFAULT_GEMINI_TTS_VOICE)?.trim()
+            .takeIf { !it.isNullOrBlank() } ?: DEFAULT_GEMINI_TTS_VOICE
+
+    override fun setGeminiTtsVoice(voice: String) {
+        val clean = voice.trim().ifBlank { DEFAULT_GEMINI_TTS_VOICE }
+        prefs.edit().putString(KEY_GEMINI_TTS_VOICE, clean).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "voice_reminder_local_prefs"
         private const val KEY_DEFAULT_ADVANCE_MINUTES = "default_advance_minutes"
@@ -119,7 +148,12 @@ class SharedPrefsPreferencesRepository(context: Context) : PreferencesRepository
         private const val KEY_GEMINI_HYBRID_ENABLED = "gemini_hybrid_enabled"
         private const val KEY_GEMINI_API_KEY = "gemini_api_key"
         private const val KEY_GEMINI_MODEL_ID = "gemini_model_id"
+        private const val KEY_GEMINI_TTS_ENABLED = "gemini_tts_enabled"
+        private const val KEY_GEMINI_TTS_MODEL_ID = "gemini_tts_model_id"
+        private const val KEY_GEMINI_TTS_VOICE = "gemini_tts_voice"
         const val DEFAULT_ADVANCE_MINUTES = 15
         const val DEFAULT_GEMINI_MODEL_ID = "gemini-2.5-flash"
+        const val DEFAULT_GEMINI_TTS_MODEL_ID = "gemini-3.8-flash-lite-tts"
+        const val DEFAULT_GEMINI_TTS_VOICE = "Kore"
     }
 }

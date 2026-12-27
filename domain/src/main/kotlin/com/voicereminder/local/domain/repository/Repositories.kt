@@ -37,5 +37,16 @@ interface PreferencesRepository {
     fun getGeminiModelId(): String
     fun setGeminiModelId(modelId: String)
 
+    fun observeGeminiTtsEnabled(): Flow<Boolean>
+    fun isGeminiTtsEnabled(): Boolean
+    fun setGeminiTtsEnabled(enabled: Boolean)
+
+    fun getGeminiTtsModelId(): String
+    fun setGeminiTtsModelId(modelId: String)
+
+    fun getGeminiTtsVoice(): String
+    fun setGeminiTtsVoice(voice: String)
+
     fun isGeminiReady(): Boolean = isGeminiHybridEnabled() && getGeminiApiKey().isNotBlank()
+    fun isGeminiTtsReady(): Boolean = isGeminiTtsEnabled() && getGeminiApiKey().isNotBlank()
 }

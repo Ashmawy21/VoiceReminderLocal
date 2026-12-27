@@ -463,10 +463,35 @@ class HomeViewModel(
                     selectedTab = if (reminder.isScheduled) HomeTab.SCHEDULED else HomeTab.UNTIMED
                 )
             }
+
+            // Pre-cache spoken audio in background so alarms play instantly offline
+            if (reminder.isScheduled) {
+                launch {
+                    container.geminiTtsAudioManager.preCacheReminder(effectiveTitle)
+                }
+            }
         }
     }
 
     // --- Reminder Actions ---
+
+    fun speakReminder(reminder: Reminder) {
+        viewModelScope.launch {
+            val announcement = container.geminiTtsAudioManager.buildReminderAnnouncement(reminder.title)
+            when (val outcome = container.geminiTtsAudioManager.speakReminder(announcement, asAlarm = false)) {
+                is com.voicereminder.local.platform.tts.GeminiTtsAudioManager.SpeakOutcome.PlayedGemini -> {
+                    val note = if (outcome.fromCache) "Playing cached Gemini voice" else "Playing Gemini 3.8 TTS"
+                    _uiState.update { it.copy(snackbarMessage = note) }
+                }
+                is com.voicereminder.local.platform.tts.GeminiTtsAudioManager.SpeakOutcome.PlayedFallbackTts -> {
+                    _uiState.update { it.copy(snackbarMessage = "Playing device voice (offline fallback)") }
+                }
+                is com.voicereminder.local.platform.tts.GeminiTtsAudioManager.SpeakOutcome.Failed -> {
+                    _uiState.update { it.copy(snackbarMessage = outcome.message) }
+                }
+            }
+        }
+    }
 
     fun completeReminder(reminderId: Long) {
         viewModelScope.launch {

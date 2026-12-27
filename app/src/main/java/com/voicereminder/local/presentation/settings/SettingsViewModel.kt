@@ -26,6 +26,10 @@ data class SettingsUiState(
     val geminiApiKey: String = "",
     val geminiModelId: String = "gemini-2.5-flash",
     val isTestingGemini: Boolean = false,
+    val geminiTtsEnabled: Boolean = true,
+    val geminiTtsModelId: String = "gemini-3.8-flash-lite-tts",
+    val geminiTtsVoice: String = "Kore",
+    val isPreviewingTts: Boolean = false,
     val activeSpeechEngineName: String = "",
     val activeParserName: String = "",
     val statusMessage: String? = null
@@ -46,6 +50,9 @@ class SettingsViewModel(
             geminiHybridEnabled = container.preferencesRepository.isGeminiHybridEnabled(),
             geminiApiKey = container.preferencesRepository.getGeminiApiKey(),
             geminiModelId = container.preferencesRepository.getGeminiModelId(),
+            geminiTtsEnabled = container.preferencesRepository.isGeminiTtsEnabled(),
+            geminiTtsModelId = container.preferencesRepository.getGeminiTtsModelId(),
+            geminiTtsVoice = container.preferencesRepository.getGeminiTtsVoice(),
             activeSpeechEngineName = container.speechRecognitionStrategy.engineName,
             activeParserName = container.intentParserStrategy.parserName
         )
@@ -59,20 +66,73 @@ class SettingsViewModel(
             combine(
                 container.preferencesRepository.observeDefaultAdvanceMinutes(),
                 container.localModelManager.modelStatus,
-                container.preferencesRepository.observeGeminiHybridEnabled()
-            ) { defaultAdv, modelStatus, geminiEnabled ->
-                Triple(defaultAdv, modelStatus, geminiEnabled)
-            }.collect { (defaultAdv, modelStatus, geminiEnabled) ->
+                container.preferencesRepository.observeGeminiHybridEnabled(),
+                container.preferencesRepository.observeGeminiTtsEnabled()
+            ) { defaultAdv, modelStatus, geminiEnabled, ttsEnabled ->
+                Pair(Pair(defaultAdv, modelStatus), Pair(geminiEnabled, ttsEnabled))
+            }.collect { (first, second) ->
                 _uiState.update {
                     it.copy(
-                        defaultAdvanceMinutes = defaultAdv,
-                        modelStatus = modelStatus,
-                        geminiHybridEnabled = geminiEnabled,
+                        defaultAdvanceMinutes = first.first,
+                        modelStatus = first.second,
+                        geminiHybridEnabled = second.first,
+                        geminiTtsEnabled = second.second,
                         availableStorageMb = container.localModelManager.getAvailableStorageBytes() / (1024L * 1024L),
                         activeSpeechEngineName = container.speechRecognitionStrategy.engineName
                     )
                 }
             }
+        }
+    }
+
+    fun setGeminiTtsEnabled(enabled: Boolean) {
+        container.preferencesRepository.setGeminiTtsEnabled(enabled)
+        _uiState.update {
+            it.copy(
+                geminiTtsEnabled = enabled,
+                statusMessage = if (enabled) "Spoken alerts (Gemini 3.8 TTS) enabled" else "Spoken alerts muted"
+            )
+        }
+    }
+
+    fun setGeminiTtsModelId(modelId: String) {
+        container.preferencesRepository.setGeminiTtsModelId(modelId)
+        _uiState.update {
+            it.copy(
+                geminiTtsModelId = modelId,
+                statusMessage = "TTS model set to $modelId"
+            )
+        }
+    }
+
+    fun setGeminiTtsVoice(voice: String) {
+        container.preferencesRepository.setGeminiTtsVoice(voice)
+        _uiState.update {
+            it.copy(
+                geminiTtsVoice = voice,
+                statusMessage = "TTS voice set to $voice"
+            )
+        }
+    }
+
+    fun previewTtsVoice() {
+        val sampleText = "أهلاً بيك! ده صوت التنبيهات بتاعتك في التطبيق."
+        _uiState.update { it.copy(isPreviewingTts = true) }
+        viewModelScope.launch {
+            val outcome = container.geminiTtsAudioManager.speakReminder(
+                text = sampleText,
+                asAlarm = false,
+                style = "cheerful and friendly"
+            )
+            val message = when (outcome) {
+                is com.voicereminder.local.platform.tts.GeminiTtsAudioManager.SpeakOutcome.PlayedGemini ->
+                    "Playing ${container.preferencesRepository.getGeminiTtsVoice()} (${container.preferencesRepository.getGeminiTtsModelId()})"
+                is com.voicereminder.local.platform.tts.GeminiTtsAudioManager.SpeakOutcome.PlayedFallbackTts ->
+                    "Playing device voice fallback (add Gemini API key for Gemini 3.8 TTS)"
+                is com.voicereminder.local.platform.tts.GeminiTtsAudioManager.SpeakOutcome.Failed ->
+                    outcome.message
+            }
+            _uiState.update { it.copy(isPreviewingTts = false, statusMessage = message) }
         }
     }
 

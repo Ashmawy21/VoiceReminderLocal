@@ -75,6 +75,15 @@ class AppContainer(context: Context) {
         com.voicereminder.local.data.remote.GeminiApiClient()
     }
 
+    // Gemini 3.8 TTS Audio Manager (local WAV cache + alarm speech playback + offline TTS fallback)
+    val geminiTtsAudioManager: com.voicereminder.local.platform.tts.GeminiTtsAudioManager by lazy {
+        com.voicereminder.local.platform.tts.GeminiTtsAudioManager(
+            context = appContext,
+            preferencesRepository = preferencesRepository,
+            geminiApiClient = geminiApiClient
+        )
+    }
+
     val whisperOnnxSpeechStrategy: WhisperOnnxSpeechStrategy by lazy {
         WhisperOnnxSpeechStrategy(
             context = appContext,

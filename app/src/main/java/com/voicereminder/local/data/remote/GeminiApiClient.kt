@@ -134,6 +134,122 @@ class GeminiApiClient {
         }
     }
 
+    /**
+     * Synthesizes natural Egyptian Arabic / multilingual speech using Gemini 3.8 TTS
+     * via the Interactions API (`POST /v1beta/interactions`).
+     *
+     * Always pinned to `v1beta` as required for `speech_config` and Gemini 3.8 TTS models.
+     * Unary requests return complete WAV bytes (`audio/wav`, 24 kHz mono 16-bit PCM with RIFF header).
+     */
+    suspend fun synthesizeSpeech(
+        text: String,
+        apiKey: String,
+        modelId: String = "gemini-3.8-flash-lite-tts",
+        voice: String = "Kore",
+        style: String = "warm and friendly"
+    ): ApiOutcome<ByteArray> = withContext(Dispatchers.IO) {
+        val key = apiKey.trim()
+        if (key.isEmpty()) return@withContext ApiOutcome.Failure("Gemini API key is not configured.")
+        val transcript = text.trim()
+        if (transcript.isEmpty()) return@withContext ApiOutcome.Failure("Text to speak cannot be empty.")
+
+        var conn: HttpURLConnection? = null
+        try {
+            val contentItem = JSONObject()
+                .put("type", "text")
+                .put("text", transcript)
+            if (style.isNotBlank()) {
+                contentItem.put(
+                    "annotations",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("type", "speech_metadata")
+                            .put("style", style.trim())
+                    )
+                )
+            }
+
+            val payload = JSONObject()
+                .put("model", modelId.trim().ifBlank { "gemini-3.8-flash-lite-tts" })
+                .put(
+                    "input",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("type", "user_input")
+                            .put("content", JSONArray().put(contentItem))
+                    )
+                )
+                .put("response_format", JSONObject().put("type", "audio"))
+                .put(
+                    "generation_config",
+                    JSONObject().put(
+                        "speech_config",
+                        JSONArray().put(JSONObject().put("voice", voice.trim().ifBlank { "Kore" }))
+                    )
+                )
+
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/interactions")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 12_000
+                readTimeout = 30_000
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("x-goog-api-key", key)
+            }
+
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use {
+                it.write(payload.toString())
+                it.flush()
+            }
+
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val errBody = readStream(conn.errorStream)
+                return@withContext ApiOutcome.Failure(parseApiErrorMessage(code, errBody), code)
+            }
+
+            val body = readStream(conn.inputStream)
+            val base64Audio = extractInteractionAudioBase64(body)
+                ?: return@withContext ApiOutcome.Failure("Gemini TTS returned no audio data.")
+
+            val wavBytes = Base64.decode(base64Audio, Base64.DEFAULT)
+            if (wavBytes.size < 44) {
+                return@withContext ApiOutcome.Failure("Gemini TTS audio response was empty or invalid.")
+            }
+            ApiOutcome.Success(wavBytes)
+        } catch (e: Exception) {
+            ApiOutcome.Failure("Gemini TTS failed: ${e.message ?: "check internet connection"}")
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun extractInteractionAudioBase64(responseBody: String): String? {
+        return runCatching {
+            val root = JSONObject(responseBody)
+            var lastAudio: String? = null
+            val steps = root.optJSONArray("steps")
+            if (steps != null) {
+                for (i in 0 until steps.length()) {
+                    val content = steps.getJSONObject(i).optJSONArray("content") ?: continue
+                    for (j in 0 until content.length()) {
+                        val item = content.getJSONObject(j)
+                        val type = item.optString("type")
+                        val data = item.optString("data")
+                        if (data.isNotBlank() && (type == "audio" || item.optString("mime_type").startsWith("audio"))) {
+                            lastAudio = data
+                        }
+                    }
+                }
+            }
+            if (lastAudio.isNullOrBlank()) {
+                lastAudio = root.optJSONObject("output_audio")?.optString("data")?.takeIf { it.isNotBlank() }
+            }
+            lastAudio
+        }.getOrNull()
+    }
+
     private fun executeStructuredRequest(
         systemPrompt: String,
         userParts: JSONArray,

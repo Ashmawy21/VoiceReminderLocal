@@ -53,6 +53,10 @@ fun SettingsScreen(
     onGeminiApiKeyChanged: (String) -> Unit,
     onGeminiModelSelected: (String) -> Unit,
     onTestGeminiConnection: () -> Unit,
+    onTtsToggle: (Boolean) -> Unit,
+    onTtsModelSelected: (String) -> Unit,
+    onTtsVoiceSelected: (String) -> Unit,
+    onPreviewTtsVoice: () -> Unit,
     onSelectDefaultAdvance: (Int) -> Unit,
     onDownloadModel: () -> Unit,
     onCancelDownload: () -> Unit,
@@ -165,6 +169,72 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+
+            // 0.5 Gemini 3.8 Voice Alerts (TTS)
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Spoken Reminders (Gemini 3.8 TTS)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Speaks alarms & reminder cards in natural Egyptian Arabic / English. Cached locally for offline playback.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = uiState.geminiTtsEnabled,
+                            onCheckedChange = onTtsToggle
+                        )
+                    }
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "gemini-3.8-flash-lite-tts" to "Flash-Lite TTS (Fast)",
+                            "gemini-3.8-flash-tts" to "Flash TTS (Studio)"
+                        ).forEach { (id, label) ->
+                            FilterChip(
+                                selected = uiState.geminiTtsModelId == id,
+                                onClick = { onTtsModelSelected(id) },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Kore", "Puck", "Sulafat", "Zephyr", "Charon", "Aoede").forEach { voice ->
+                            FilterChip(
+                                selected = uiState.geminiTtsVoice == voice,
+                                onClick = { onTtsVoiceSelected(voice) },
+                                label = { Text(voice) }
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onPreviewTtsVoice,
+                        enabled = !uiState.isPreviewingTts
+                    ) {
+                        Text(if (uiState.isPreviewingTts) "Generating preview..." else "Preview Voice (مصري)")
                     }
                 }
             }

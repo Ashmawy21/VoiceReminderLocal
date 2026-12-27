@@ -88,6 +88,7 @@ fun HomeScreen(
     onDeleteReminder: (Long) -> Unit,
     onSnoozeReminder: (Long, Int) -> Unit,
     onTogglePin: (Long, Boolean) -> Unit,
+    onSpeakReminder: (Reminder) -> Unit,
     onEditReminder: (Reminder) -> Unit,
     onOpenBatterySettings: () -> Unit,
     onDismissBatteryBanner: () -> Unit,
@@ -209,6 +210,7 @@ fun HomeScreen(
                             onDelete = { onDeleteReminder(reminder.id) },
                             onSnooze = { mins -> onSnoozeReminder(reminder.id, mins) },
                             onTogglePin = { pin -> onTogglePin(reminder.id, pin) },
+                            onSpeak = { onSpeakReminder(reminder) },
                             onEdit = { onEditReminder(reminder) }
                         )
                     }
@@ -314,6 +316,7 @@ private fun ReminderCard(
     onDelete: () -> Unit,
     onSnooze: (Int) -> Unit,
     onTogglePin: (Boolean) -> Unit,
+    onSpeak: () -> Unit,
     onEdit: () -> Unit
 ) {
     var snoozeMenuExpanded by remember { mutableStateOf(false) }
@@ -435,6 +438,14 @@ private fun ReminderCard(
                     Spacer(modifier = Modifier.width(6.dp))
                 }
 
+                IconButton(onClick = onSpeak, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = "Read aloud",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 if (!reminder.isCompleted) {
                     IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Default.Edit, contentDescription = "Edit", modifier = Modifier.size(18.dp))

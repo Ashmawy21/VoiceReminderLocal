@@ -76,6 +76,10 @@ class MainActivity : ComponentActivity() {
                         onGeminiApiKeyChanged = settingsViewModel::onGeminiApiKeyChanged,
                         onGeminiModelSelected = settingsViewModel::setGeminiModelId,
                         onTestGeminiConnection = settingsViewModel::testGeminiConnection,
+                        onTtsToggle = settingsViewModel::setGeminiTtsEnabled,
+                        onTtsModelSelected = settingsViewModel::setGeminiTtsModelId,
+                        onTtsVoiceSelected = settingsViewModel::setGeminiTtsVoice,
+                        onPreviewTtsVoice = settingsViewModel::previewTtsVoice,
                         onSelectDefaultAdvance = settingsViewModel::setDefaultAdvanceMinutes,
                         onDownloadModel = settingsViewModel::startModelDownload,
                         onCancelDownload = settingsViewModel::cancelModelDownload,
@@ -106,6 +110,7 @@ class MainActivity : ComponentActivity() {
                         onDeleteReminder = homeViewModel::deleteReminder,
                         onSnoozeReminder = homeViewModel::snoozeReminder,
                         onTogglePin = homeViewModel::togglePinNotification,
+                        onSpeakReminder = homeViewModel::speakReminder,
                         onEditReminder = homeViewModel::openEditReminder,
                         onOpenBatterySettings = {
                             startActivity(container.permissionAndBatteryHelper.createBatteryOptimizationIntent())
