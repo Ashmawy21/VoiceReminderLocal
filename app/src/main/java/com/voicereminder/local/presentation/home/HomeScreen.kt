@@ -223,7 +223,7 @@ private fun OfflineStatusBadge(
     onClick: () -> Unit
 ) {
     val (label, dotColor) = when (modelStatus) {
-        is ModelStatus.Ready -> "100% Offline • Built-in Whisper Ready" to MaterialTheme.colorScheme.primary
+        is ModelStatus.Ready -> "100% Offline • Whisper Turbo Ready" to MaterialTheme.colorScheme.primary
         is ModelStatus.Downloading -> "Downloading Voice Engine (${modelStatus.progressPercent}%)..." to MaterialTheme.colorScheme.tertiary
         is ModelStatus.Verifying -> "Verifying Built-in Voice Engine..." to MaterialTheme.colorScheme.tertiary
         else -> "Voice Engine Not Downloaded • Tap to Set Up" to MaterialTheme.colorScheme.tertiary

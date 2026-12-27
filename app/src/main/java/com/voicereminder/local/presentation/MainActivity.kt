@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
                             title = { Text("Set Up Built-in Voice Engine") },
                             text = {
                                 Text(
-                                    "VoiceReminder Local includes its own 100% offline Whisper Arabic/English engine — no Xiaomi or Google speech packs needed. Download it once over Wi-Fi (~153 MB) to enable standalone voice capture."
+                                    "VoiceReminder Local now uses Whisper Large-v3 Turbo — the highest-accuracy offline Arabic/English speech engine, independent of Xiaomi or Google. Download it once over Wi-Fi (~989 MB) to enable standalone voice capture."
                                 )
                             },
                             confirmButton = {

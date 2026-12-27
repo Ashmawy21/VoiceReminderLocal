@@ -27,13 +27,13 @@ import kotlin.coroutines.coroutineContext
 
 /**
  * Manages one-time downloading, storage checking, redirect-safe streaming, integrity verification,
- * and cleanup of the complete 3-file Sherpa-ONNX Whisper Base Multilingual int8 bundle inside
- * internal app storage (`filesDir/models/sherpa-whisper-base-int8/`).
+ * and cleanup of the complete 3-file Sherpa-ONNX Whisper Large-v3 Turbo int8 bundle inside
+ * internal app storage (`filesDir/models/sherpa-whisper-turbo-int8/`).
  *
- * Bundle contents (~153 MB total):
- * - base-encoder.int8.onnx (~28 MB)
- * - base-decoder.int8.onnx (~125 MB)
- * - base-tokens.txt (~0.8 MB, 50k+ tokens)
+ * Bundle contents (~989 MB total):
+ * - turbo-encoder.int8.onnx (~643 MB)
+ * - turbo-decoder.int8.onnx (~344 MB)
+ * - turbo-tokens.txt (~0.8 MB, 50k+ tokens)
  */
 class LocalModelManagerImpl(
     private val context: Context
@@ -43,35 +43,35 @@ class LocalModelManagerImpl(
         get() = File(context.filesDir, "models").apply { if (!exists()) mkdirs() }
 
     private val modelSpec = OfflineModelSpec(
-        id = "sherpa-whisper-base-int8",
-        displayName = "Built-in Whisper Base Multilingual (Arabic / Egyptian / English)",
-        description = "Complete standalone offline speech engine (encoder + decoder + vocab). " +
-            "Runs 100% inside the app — independent of Xiaomi, Google, or phone language packs.",
+        id = "sherpa-whisper-turbo-int8",
+        displayName = "Whisper Large-v3 Turbo (Arabic / Egyptian / English)",
+        description = "Highest-accuracy standalone offline Whisper model (encoder + decoder + vocab). " +
+            "Runs 100% inside the app with no Xiaomi or Google speech packs needed.",
         files = listOf(
             ModelFileSpec(
                 fileName = ENCODER_FILE,
-                label = "Part 1/3: Audio Encoder",
+                label = "Part 1/3: Large-v3 Audio Encoder (~643 MB)",
                 downloadUrl = "$HF_BASE_URL/$ENCODER_FILE",
-                expectedSizeBytes = 29_120_534L,
-                minValidBytes = 25_000_000L
+                expectedSizeBytes = 674_716_297L,
+                minValidBytes = 640_000_000L
             ),
             ModelFileSpec(
                 fileName = DECODER_FILE,
-                label = "Part 2/3: Multilingual Decoder",
+                label = "Part 2/3: Turbo Multilingual Decoder (~344 MB)",
                 downloadUrl = "$HF_BASE_URL/$DECODER_FILE",
-                expectedSizeBytes = 130_672_026L,
-                minValidBytes = 120_000_000L
+                expectedSizeBytes = 361_080_764L,
+                minValidBytes = 340_000_000L
             ),
             ModelFileSpec(
                 fileName = TOKENS_FILE,
-                label = "Part 3/3: Arabic/English Vocabulary",
+                label = "Part 3/3: Arabic/English Vocabulary (~0.8 MB)",
                 downloadUrl = "$HF_BASE_URL/$TOKENS_FILE",
                 expectedSizeBytes = 816_730L,
                 minValidBytes = 500_000L
             )
         ),
-        expectedSizeBytes = 160_609_290L, // ~153 MB
-        requiredFreeBytes = 320L * 1024L * 1024L, // 320 MB free headroom
+        expectedSizeBytes = 1_036_613_791L, // ~989 MB
+        requiredFreeBytes = 1_800L * 1024L * 1024L, // 1.8 GB free headroom
         directoryName = BUNDLE_DIR_NAME
     )
 
@@ -88,7 +88,7 @@ class LocalModelManagerImpl(
     override fun getModelSpec(): OfflineModelSpec = modelSpec
 
     override fun refreshStatus(): ModelStatus {
-        cleanupLegacySingleFile()
+        cleanupLegacyModels()
         val dir = bundleDir
         val allPresentAndValid = isBundleComplete(dir)
         val status = if (allPresentAndValid) {
@@ -122,14 +122,14 @@ class LocalModelManagerImpl(
     }
 
     override fun downloadAndVerifyModel(): Flow<ModelStatus> = flow {
-        cleanupLegacySingleFile()
+        cleanupLegacyModels()
         val dir = bundleDir
 
         val alreadyCompletedBytes = modelSpec.files.sumOf { spec ->
             val f = File(dir, spec.fileName)
             if (f.exists() && f.length() == spec.expectedSizeBytes) f.length() else 0L
         }
-        val remainingNeeded = (modelSpec.requiredFreeBytes - alreadyCompletedBytes).coerceAtLeast(64L * 1024L * 1024L)
+        val remainingNeeded = (modelSpec.requiredFreeBytes - alreadyCompletedBytes).coerceAtLeast(256L * 1024L * 1024L)
         val available = getAvailableStorageBytes()
         if (available < remainingNeeded) {
             val err = ModelStatus.Error(
@@ -195,7 +195,7 @@ class LocalModelManagerImpl(
 
                     BufferedInputStream(connection.inputStream).use { input ->
                         FileOutputStream(tempFile).use { output ->
-                            val buffer = ByteArray(32 * 1024)
+                            val buffer = ByteArray(64 * 1024)
                             while (true) {
                                 if (!coroutineContext.isActive) {
                                     throw InterruptedException("Download cancelled")
@@ -284,7 +284,7 @@ class LocalModelManagerImpl(
     }.flowOn(Dispatchers.IO)
 
     override fun deleteModel(): AppResult<Unit> = try {
-        cleanupLegacySingleFile()
+        cleanupLegacyModels()
         val dir = File(modelsRootDir, modelSpec.directoryName)
         if (dir.exists()) {
             dir.deleteRecursively()
@@ -300,9 +300,9 @@ class LocalModelManagerImpl(
         repeat(maxRedirects) {
             val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 25_000
-                readTimeout = 60_000
+                readTimeout = 90_000
                 instanceFollowRedirects = false // Handle cross-host LFS redirects explicitly
-                setRequestProperty("User-Agent", "VoiceReminderLocal/1.1.0-phase1")
+                setRequestProperty("User-Agent", "VoiceReminderLocal/1.2.0-phase1")
             }
             val code = conn.responseCode
             if (code == HttpURLConnection.HTTP_MOVED_PERM ||
@@ -349,22 +349,27 @@ class LocalModelManagerImpl(
         dir.listFiles { file -> file.name.endsWith(".part") }?.forEach { it.delete() }
     }
 
-    private fun cleanupLegacySingleFile() {
-        val legacy = File(modelsRootDir, LEGACY_SINGLE_FILE)
-        if (legacy.exists()) {
-            legacy.delete()
+    private fun cleanupLegacyModels() {
+        val legacySingle = File(modelsRootDir, LEGACY_SINGLE_FILE)
+        if (legacySingle.exists()) {
+            legacySingle.delete()
+        }
+        val legacyBaseBundle = File(modelsRootDir, LEGACY_BASE_BUNDLE_DIR)
+        if (legacyBaseBundle.exists()) {
+            legacyBaseBundle.deleteRecursively()
         }
     }
 
     private fun formatMb(bytes: Long): String = "${bytes / (1024L * 1024L)} MB"
 
     companion object {
-        const val BUNDLE_DIR_NAME = "sherpa-whisper-base-int8"
-        const val ENCODER_FILE = "base-encoder.int8.onnx"
-        const val DECODER_FILE = "base-decoder.int8.onnx"
-        const val TOKENS_FILE = "base-tokens.txt"
-        private const val HF_BASE_URL = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/main"
+        const val BUNDLE_DIR_NAME = "sherpa-whisper-turbo-int8"
+        const val ENCODER_FILE = "turbo-encoder.int8.onnx"
+        const val DECODER_FILE = "turbo-decoder.int8.onnx"
+        const val TOKENS_FILE = "turbo-tokens.txt"
+        private const val HF_BASE_URL = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-turbo/resolve/main"
         private const val LEGACY_SINGLE_FILE = "whisper_base_multilingual_quantized.onnx"
+        private const val LEGACY_BASE_BUNDLE_DIR = "sherpa-whisper-base-int8"
         private const val MIN_TOKEN_LINES = 10_000
     }
 }

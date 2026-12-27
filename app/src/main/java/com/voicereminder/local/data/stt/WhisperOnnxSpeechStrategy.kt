@@ -43,7 +43,7 @@ class WhisperOnnxSpeechStrategy(
     private val localModelManager: LocalModelManager
 ) : SpeechRecognitionStrategy {
 
-    override val engineName: String = "Built-in Whisper Offline (Arabic / English)"
+    override val engineName: String = "Whisper Large-v3 Turbo (Offline)"
 
     private val recognizerLock = Any()
     @Volatile

@@ -38,7 +38,7 @@ data class CaptureDraftUiState(
     val isPinnedNotification: Boolean = true,
     val isPastTimeRollover: Boolean = false,
     val advanceSkippedBecausePast: Boolean = false,
-    val voiceLanguageMode: String = "auto",
+    val voiceLanguageMode: String = "ar",
     val isSaving: Boolean = false,
     val errorMessage: String? = null
 )

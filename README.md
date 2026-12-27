@@ -1,4 +1,4 @@
-# VoiceReminderLocal (Phase 1 — v1.1.0-phase1)
+# VoiceReminderLocal (Phase 1 — v1.2.0-phase1)
 
 > **GitHub Repository:** https://github.com/Ashmawy21/VoiceReminderLocal
 
@@ -8,8 +8,8 @@ A clean, modular, **100% local/on-device Android voice reminder app** built with
 
 ## Core Philosophy: 100% Local & Independent of Phone Speech Services
 - **Zero cloud APIs at runtime:** Audio recording (`AudioRecord`), Whisper speech-to-text (`Sherpa-ONNX v2.0.3`), natural-language date/time parsing, Room storage, and `AlarmManager` scheduling all execute completely inside the app.
-- **No Xiaomi / Google speech-pack dependency:** Uses a standalone **Whisper Base Multilingual int8** engine (`encoder + decoder + tokens`) via Sherpa-ONNX with statically linked ONNX Runtime (`arm64-v8a`), so Arabic & English recognition works on any phone even when OEM offline language packs are missing.
-- **Lightweight APK + One-Time Model Provisioning:** The 153 MB quantized Whisper bundle is never hard-bundled in `assets/`. Instead, the built-in **Offline Model Manager** (`Settings → Offline Models`) downloads all 3 files once over Wi-Fi into internal storage (`filesDir/models/sherpa-whisper-base-int8/`) with resumable retries, storage checks, and integrity verification.
+- **No Xiaomi / Google speech-pack dependency:** Uses a standalone **Whisper Large-v3 Turbo int8** engine (`encoder + decoder + tokens`) via Sherpa-ONNX with statically linked ONNX Runtime (`arm64-v8a`), so Arabic & English recognition works on any phone even when OEM offline language packs are missing.
+- **Lightweight APK + One-Time Model Provisioning:** The ~989 MB quantized Whisper Large-v3 Turbo bundle is never hard-bundled in `assets/`. Instead, the built-in **Offline Model Manager** (`Settings → Offline Models`) downloads all 3 files once over Wi-Fi into internal storage (`filesDir/models/sherpa-whisper-turbo-int8/`) with resumable retries, storage checks (1.8 GB free headroom), and integrity verification.
 - **Untimed Reminders Respected:** If you don't mention a time (e.g., *"فكرني أكلم أحمد"*), the app never invents a fake clock time — it saves the item as an **Untimed Quick Note** with an optional pinned ongoing notification and a 1-tap **Add Time** button.
 
 ---

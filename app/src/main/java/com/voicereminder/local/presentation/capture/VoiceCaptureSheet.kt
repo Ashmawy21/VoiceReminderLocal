@@ -134,7 +134,7 @@ fun VoiceCaptureSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Built-in Offline Voice Engine (153 MB)",
+                            text = "Whisper Large-v3 Turbo Offline (~989 MB)",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -143,7 +143,7 @@ fun VoiceCaptureSheet(
                             text = when (modelStatus) {
                                 is ModelStatus.Downloading -> "Downloading over Wi-Fi: ${modelStatus.currentFileLabel} (${modelStatus.progressPercent}%)"
                                 is ModelStatus.Verifying -> "Verifying downloaded voice engine..."
-                                else -> "Download Whisper once over Wi-Fi so the app understands Egyptian Arabic & English itself — no Xiaomi or Google speech packs needed."
+                                else -> "Download the highest-accuracy offline Whisper model once over Wi-Fi so Egyptian Arabic & English work inside the app — no Xiaomi or Google packs needed."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer
