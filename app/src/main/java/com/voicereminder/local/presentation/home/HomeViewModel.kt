@@ -38,6 +38,7 @@ data class CaptureDraftUiState(
     val isPinnedNotification: Boolean = true,
     val isPastTimeRollover: Boolean = false,
     val advanceSkippedBecausePast: Boolean = false,
+    val voiceLanguageMode: String = "auto",
     val isSaving: Boolean = false,
     val errorMessage: String? = null
 )
@@ -129,15 +130,17 @@ class HomeViewModel(
 
     fun openVoiceCapture(startListeningImmediately: Boolean = true) {
         val defaultAdvance = container.preferencesRepository.getDefaultAdvanceMinutes()
+        val isModelReady = container.localModelManager.modelStatus.value is ModelStatus.Ready
         _uiState.update {
             it.copy(
                 captureDraft = CaptureDraftUiState(
                     isSheetOpen = true,
-                    advanceMinutes = defaultAdvance
+                    advanceMinutes = defaultAdvance,
+                    voiceLanguageMode = it.captureDraft.voiceLanguageMode
                 )
             )
         }
-        if (startListeningImmediately) {
+        if (startListeningImmediately && isModelReady) {
             startVoiceListening()
         }
     }
@@ -148,7 +151,8 @@ class HomeViewModel(
             it.copy(
                 captureDraft = CaptureDraftUiState(
                     isSheetOpen = true,
-                    advanceMinutes = defaultAdvance
+                    advanceMinutes = defaultAdvance,
+                    voiceLanguageMode = it.captureDraft.voiceLanguageMode
                 )
             )
         }
@@ -166,21 +170,36 @@ class HomeViewModel(
                     dueAt = reminder.dueAt,
                     advanceMinutes = reminder.advanceMinutes,
                     recurrence = reminder.recurrence,
-                    isPinnedNotification = reminder.isPinnedNotification
+                    isPinnedNotification = reminder.isPinnedNotification,
+                    voiceLanguageMode = it.captureDraft.voiceLanguageMode
                 )
             )
         }
     }
 
     fun closeCaptureSheet() {
-        stopVoiceListening()
-        _uiState.update { it.copy(captureDraft = CaptureDraftUiState(isSheetOpen = false)) }
+        cancelVoiceListening()
+        _uiState.update {
+            it.copy(
+                captureDraft = CaptureDraftUiState(
+                    isSheetOpen = false,
+                    voiceLanguageMode = it.captureDraft.voiceLanguageMode
+                )
+            )
+        }
+    }
+
+    fun onVoiceLanguageChanged(lang: String) {
+        _uiState.update {
+            it.copy(captureDraft = it.captureDraft.copy(voiceLanguageMode = lang))
+        }
     }
 
     fun startVoiceListening() {
-        speechJob?.cancel()
+        cancelVoiceListening()
+        val langMode = _uiState.value.captureDraft.voiceLanguageMode
         speechJob = viewModelScope.launch {
-            container.speechRecognitionStrategy.startListening(localeTag = "ar-EG").collect { state ->
+            container.speechRecognitionStrategy.startListening(localeTag = langMode).collect { state ->
                 _uiState.update { ui ->
                     ui.copy(
                         captureDraft = ui.captureDraft.copy(
@@ -196,8 +215,19 @@ class HomeViewModel(
         }
     }
 
+    /**
+     * Signals the active STT engine to finish recording and run transcription.
+     * Deliberately does NOT cancel [speechJob] or reset state to Idle so Whisper emits Processing -> Result.
+     */
     fun stopVoiceListening() {
         container.speechRecognitionStrategy.stopListening()
+    }
+
+    /**
+     * Aborts recording/transcription immediately and clears the capture state.
+     */
+    fun cancelVoiceListening() {
+        container.speechRecognitionStrategy.cancel()
         speechJob?.cancel()
         speechJob = null
         _uiState.update {

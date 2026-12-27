@@ -1,14 +1,21 @@
 package com.voicereminder.local.domain.model
 
+data class ModelFileSpec(
+    val fileName: String,
+    val label: String,
+    val downloadUrl: String,
+    val expectedSizeBytes: Long,
+    val minValidBytes: Long
+)
+
 data class OfflineModelSpec(
     val id: String,
     val displayName: String,
     val description: String,
-    val downloadUrl: String,
+    val files: List<ModelFileSpec>,
     val expectedSizeBytes: Long,
     val requiredFreeBytes: Long,
-    val fileName: String,
-    val sha256: String? = null
+    val directoryName: String
 )
 
 sealed interface ModelStatus {
@@ -17,7 +24,8 @@ sealed interface ModelStatus {
     data class Downloading(
         val progressPercent: Int,
         val downloadedBytes: Long,
-        val totalBytes: Long
+        val totalBytes: Long,
+        val currentFileLabel: String = ""
     ) : ModelStatus
     data object Verifying : ModelStatus
     data class Ready(
@@ -36,7 +44,8 @@ sealed interface SpeechCaptureState {
     data class Listening(
         val partialText: String = "",
         val engineName: String = "",
-        val rmsDb: Float = 0f
+        val rmsDb: Float = 0f,
+        val elapsedSeconds: Int = 0
     ) : SpeechCaptureState
     data class Processing(
         val engineName: String = ""

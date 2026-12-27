@@ -133,8 +133,18 @@ fun SettingsScreen(
                             }
                         }
                         is ModelStatus.Downloading -> {
+                            val downloadedMb = status.downloadedBytes / (1024L * 1024L)
+                            val totalMb = status.totalBytes / (1024L * 1024L)
+                            if (status.currentFileLabel.isNotBlank()) {
+                                Text(
+                                    text = status.currentFileLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                             Text(
-                                text = "Downloading over Wi-Fi... ${status.progressPercent}%",
+                                text = "Downloading over Wi-Fi... $downloadedMb / $totalMb MB (${status.progressPercent}%)",
                                 style = MaterialTheme.typography.labelLarge
                             )
                             LinearProgressIndicator(
@@ -163,7 +173,7 @@ fun SettingsScreen(
                         }
                         else -> {
                             Text(
-                                text = "Not downloaded yet — currently using Android On-Device Offline fallback.",
+                                text = "Not downloaded yet. Download the complete Whisper bundle once over Wi-Fi — voice recognition will run 100% inside the app on any phone.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -287,7 +297,7 @@ fun SettingsScreen(
                     Text("STT: ${uiState.activeSpeechEngineName}", style = MaterialTheme.typography.bodySmall)
                     Text("NLP: ${uiState.activeParserName}", style = MaterialTheme.typography.bodySmall)
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text("Version: 1.0.0-phase1", style = MaterialTheme.typography.labelSmall)
+                    Text("Version: ${com.voicereminder.local.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

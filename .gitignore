@@ -29,3 +29,4 @@ models/
 *.gguf
 *.tflite
 *.part
+app/libs/*.aar

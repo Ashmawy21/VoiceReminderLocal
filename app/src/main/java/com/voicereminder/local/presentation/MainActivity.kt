@@ -112,6 +112,12 @@ class MainActivity : ComponentActivity() {
                     if (homeState.captureDraft.isSheetOpen) {
                         VoiceCaptureSheet(
                             draft = homeState.captureDraft,
+                            modelStatus = homeState.modelStatus,
+                            onOpenModelSetup = {
+                                homeViewModel.closeCaptureSheet()
+                                showSettings = true
+                            },
+                            onVoiceLanguageChanged = homeViewModel::onVoiceLanguageChanged,
                             onDismiss = homeViewModel::closeCaptureSheet,
                             onStartListening = homeViewModel::startVoiceListening,
                             onStopListening = homeViewModel::stopVoiceListening,
@@ -129,10 +135,10 @@ class MainActivity : ComponentActivity() {
                     if (homeState.showOnboardingModelDialog) {
                         AlertDialog(
                             onDismissRequest = homeViewModel::dismissOnboardingModelDialog,
-                            title = { Text("Set Up Offline Voice Model") },
+                            title = { Text("Set Up Built-in Voice Engine") },
                             text = {
                                 Text(
-                                    "VoiceReminder Local runs 100% offline. You can download the local multilingual Arabic/Egyptian speech model once over Wi-Fi in Settings, or start right away using Android's built-in offline speech fallback."
+                                    "VoiceReminder Local includes its own 100% offline Whisper Arabic/English engine — no Xiaomi or Google speech packs needed. Download it once over Wi-Fi (~153 MB) to enable standalone voice capture."
                                 )
                             },
                             confirmButton = {
@@ -145,7 +151,7 @@ class MainActivity : ComponentActivity() {
                             },
                             dismissButton = {
                                 TextButton(onClick = homeViewModel::dismissOnboardingModelDialog) {
-                                    Text("Use Fallback For Now")
+                                    Text("Later")
                                 }
                             }
                         )

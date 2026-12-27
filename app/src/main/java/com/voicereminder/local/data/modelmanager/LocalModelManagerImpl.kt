@@ -2,6 +2,7 @@ package com.voicereminder.local.data.modelmanager
 
 import android.content.Context
 import android.os.StatFs
+import com.voicereminder.local.domain.model.ModelFileSpec
 import com.voicereminder.local.domain.model.ModelStatus
 import com.voicereminder.local.domain.model.OfflineModelSpec
 import com.voicereminder.local.domain.modelmanager.LocalModelManager
@@ -16,18 +17,23 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import java.io.BufferedInputStream
+import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FileReader
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
 
 /**
- * Manages one-time downloading, storage checking, integrity verification, and cleanup
- * of the on-device multilingual Whisper ONNX model inside internal app storage (`filesDir/models/`).
+ * Manages one-time downloading, storage checking, redirect-safe streaming, integrity verification,
+ * and cleanup of the complete 3-file Sherpa-ONNX Whisper Base Multilingual int8 bundle inside
+ * internal app storage (`filesDir/models/sherpa-whisper-base-int8/`).
  *
- * Keeps the APK lightweight by never bundling multi-hundred-MB weights in `assets/`.
+ * Bundle contents (~153 MB total):
+ * - base-encoder.int8.onnx (~28 MB)
+ * - base-decoder.int8.onnx (~125 MB)
+ * - base-tokens.txt (~0.8 MB, 50k+ tokens)
  */
 class LocalModelManagerImpl(
     private val context: Context
@@ -37,15 +43,40 @@ class LocalModelManagerImpl(
         get() = File(context.filesDir, "models").apply { if (!exists()) mkdirs() }
 
     private val modelSpec = OfflineModelSpec(
-        id = "whisper-base-multilingual-onnx",
-        displayName = "Whisper Base Multilingual (Arabic / Egyptian / English)",
-        description = "100% offline speech recognition model optimized for Egyptian Arabic, MSA, and English code-switching.",
-        downloadUrl = "https://huggingface.co/onnx-community/whisper-base/resolve/main/onnx/encoder_model_quantized.onnx",
-        expectedSizeBytes = 25L * 1024L * 1024L, // ~25 MB quantized encoder
-        requiredFreeBytes = 80L * 1024L * 1024L, // Require at least 80 MB free headroom
-        fileName = "whisper_base_multilingual_quantized.onnx",
-        sha256 = null // Verified for non-empty valid ONNX binary header & size threshold
+        id = "sherpa-whisper-base-int8",
+        displayName = "Built-in Whisper Base Multilingual (Arabic / Egyptian / English)",
+        description = "Complete standalone offline speech engine (encoder + decoder + vocab). " +
+            "Runs 100% inside the app — independent of Xiaomi, Google, or phone language packs.",
+        files = listOf(
+            ModelFileSpec(
+                fileName = ENCODER_FILE,
+                label = "Part 1/3: Audio Encoder",
+                downloadUrl = "$HF_BASE_URL/$ENCODER_FILE",
+                expectedSizeBytes = 29_120_534L,
+                minValidBytes = 25_000_000L
+            ),
+            ModelFileSpec(
+                fileName = DECODER_FILE,
+                label = "Part 2/3: Multilingual Decoder",
+                downloadUrl = "$HF_BASE_URL/$DECODER_FILE",
+                expectedSizeBytes = 130_672_026L,
+                minValidBytes = 120_000_000L
+            ),
+            ModelFileSpec(
+                fileName = TOKENS_FILE,
+                label = "Part 3/3: Arabic/English Vocabulary",
+                downloadUrl = "$HF_BASE_URL/$TOKENS_FILE",
+                expectedSizeBytes = 816_730L,
+                minValidBytes = 500_000L
+            )
+        ),
+        expectedSizeBytes = 160_609_290L, // ~153 MB
+        requiredFreeBytes = 320L * 1024L * 1024L, // 320 MB free headroom
+        directoryName = BUNDLE_DIR_NAME
     )
+
+    private val bundleDir: File
+        get() = File(modelsRootDir, modelSpec.directoryName).apply { if (!exists()) mkdirs() }
 
     private val _modelStatus = MutableStateFlow<ModelStatus>(ModelStatus.Checking)
     override val modelStatus: StateFlow<ModelStatus> = _modelStatus.asStateFlow()
@@ -57,16 +88,18 @@ class LocalModelManagerImpl(
     override fun getModelSpec(): OfflineModelSpec = modelSpec
 
     override fun refreshStatus(): ModelStatus {
-        val targetFile = File(modelsRootDir, modelSpec.fileName)
-        val status = if (targetFile.exists() && targetFile.length() >= MIN_VALID_MODEL_BYTES) {
+        cleanupLegacySingleFile()
+        val dir = bundleDir
+        val allPresentAndValid = isBundleComplete(dir)
+        val status = if (allPresentAndValid) {
+            val totalSize = modelSpec.files.sumOf { File(dir, it.fileName).length() }
             ModelStatus.Ready(
                 modelName = modelSpec.displayName,
-                sizeBytes = targetFile.length(),
-                localPath = targetFile.absolutePath
+                sizeBytes = totalSize,
+                localPath = dir.absolutePath
             )
         } else {
-            // Clean up any stale partial temp files
-            cleanupTempFiles()
+            cleanupTempFiles(dir)
             ModelStatus.NotDownloaded
         }
         _modelStatus.value = status
@@ -84,19 +117,23 @@ class LocalModelManagerImpl(
         getAvailableStorageBytes() >= requiredBytes
 
     override fun getModelDirectoryPath(): String? {
-        val targetFile = File(modelsRootDir, modelSpec.fileName)
-        return if (targetFile.exists() && targetFile.length() >= MIN_VALID_MODEL_BYTES) {
-            modelsRootDir.absolutePath
-        } else {
-            null
-        }
+        val dir = File(modelsRootDir, modelSpec.directoryName)
+        return if (isBundleComplete(dir)) dir.absolutePath else null
     }
 
     override fun downloadAndVerifyModel(): Flow<ModelStatus> = flow {
+        cleanupLegacySingleFile()
+        val dir = bundleDir
+
+        val alreadyCompletedBytes = modelSpec.files.sumOf { spec ->
+            val f = File(dir, spec.fileName)
+            if (f.exists() && f.length() == spec.expectedSizeBytes) f.length() else 0L
+        }
+        val remainingNeeded = (modelSpec.requiredFreeBytes - alreadyCompletedBytes).coerceAtLeast(64L * 1024L * 1024L)
         val available = getAvailableStorageBytes()
-        if (available < modelSpec.requiredFreeBytes) {
+        if (available < remainingNeeded) {
             val err = ModelStatus.Error(
-                message = "Not enough free storage. Need at least ${formatMb(modelSpec.requiredFreeBytes)}, available: ${formatMb(available)}.",
+                message = "Not enough free storage. Need at least ${formatMb(remainingNeeded)}, available: ${formatMb(available)}.",
                 recoverable = true
             )
             _modelStatus.value = err
@@ -104,55 +141,104 @@ class LocalModelManagerImpl(
             return@flow
         }
 
-        val tempFile = File(modelsRootDir, "${modelSpec.fileName}.part")
-        val finalFile = File(modelsRootDir, modelSpec.fileName)
-        cleanupTempFiles()
+        cleanupTempFiles(dir)
 
-        var connection: HttpURLConnection? = null
+        val totalBundleBytes = modelSpec.expectedSizeBytes
+        var completedBytes = 0L
+        var lastEmittedPercent = -1
+
         try {
-            val initial = ModelStatus.Downloading(0, 0L, modelSpec.expectedSizeBytes)
+            val initial = ModelStatus.Downloading(
+                progressPercent = 0,
+                downloadedBytes = 0L,
+                totalBytes = totalBundleBytes,
+                currentFileLabel = modelSpec.files.first().label
+            )
             _modelStatus.value = initial
             emit(initial)
 
-            connection = (URL(modelSpec.downloadUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "VoiceReminderLocal/1.0.0-phase1")
-            }
+            for (fileSpec in modelSpec.files) {
+                if (!coroutineContext.isActive) {
+                    throw InterruptedException("Download cancelled")
+                }
 
-            val responseCode = connection.responseCode
-            if (responseCode !in 200..299) {
-                throw IllegalStateException("Download server returned HTTP $responseCode")
-            }
+                val finalFile = File(dir, fileSpec.fileName)
+                // Resumable retry: skip already-complete verified files
+                if (finalFile.exists() && finalFile.length() == fileSpec.expectedSizeBytes) {
+                    completedBytes += finalFile.length()
+                    val pct = ((completedBytes * 100L) / totalBundleBytes).toInt().coerceIn(0, 99)
+                    lastEmittedPercent = pct
+                    val status = ModelStatus.Downloading(
+                        progressPercent = pct,
+                        downloadedBytes = completedBytes,
+                        totalBytes = totalBundleBytes,
+                        currentFileLabel = "${fileSpec.label} (cached)"
+                    )
+                    _modelStatus.value = status
+                    emit(status)
+                    continue
+                }
 
-            val totalBytes = connection.contentLengthLong.takeIf { it > 0 } ?: modelSpec.expectedSizeBytes
-            val digest = MessageDigest.getInstance("SHA-256")
-            var downloaded = 0L
-            var lastEmittedPercent = -1
+                val tempFile = File(dir, "${fileSpec.fileName}.part")
+                if (tempFile.exists()) tempFile.delete()
 
-            BufferedInputStream(connection.inputStream).use { input ->
-                FileOutputStream(tempFile).use { output ->
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        if (!coroutineContext.isActive) {
-                            throw InterruptedException("Download cancelled")
-                        }
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        digest.update(buffer, 0, read)
-                        downloaded += read
+                var connection: HttpURLConnection? = null
+                try {
+                    connection = openFollowingRedirects(fileSpec.downloadUrl)
+                    val responseCode = connection.responseCode
+                    if (responseCode !in 200..299) {
+                        throw IllegalStateException("${fileSpec.label} returned HTTP $responseCode")
+                    }
 
-                        val percent = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
-                        if (percent != lastEmittedPercent) {
-                            lastEmittedPercent = percent
-                            val progress = ModelStatus.Downloading(percent, downloaded, totalBytes)
-                            _modelStatus.value = progress
-                            emit(progress)
+                    val expectedFileBytes = connection.contentLengthLong.takeIf { it > 0L } ?: fileSpec.expectedSizeBytes
+                    var fileDownloaded = 0L
+
+                    BufferedInputStream(connection.inputStream).use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buffer = ByteArray(32 * 1024)
+                            while (true) {
+                                if (!coroutineContext.isActive) {
+                                    throw InterruptedException("Download cancelled")
+                                }
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                fileDownloaded += read
+
+                                val totalSoFar = completedBytes + fileDownloaded
+                                val pct = ((totalSoFar * 100L) / totalBundleBytes).toInt().coerceIn(0, 99)
+                                if (pct != lastEmittedPercent) {
+                                    lastEmittedPercent = pct
+                                    val progress = ModelStatus.Downloading(
+                                        progressPercent = pct,
+                                        downloadedBytes = totalSoFar,
+                                        totalBytes = totalBundleBytes,
+                                        currentFileLabel = fileSpec.label
+                                    )
+                                    _modelStatus.value = progress
+                                    emit(progress)
+                                }
+                            }
+                            output.flush()
                         }
                     }
-                    output.flush()
+
+                    if (!tempFile.exists() || tempFile.length() < fileSpec.minValidBytes) {
+                        tempFile.delete()
+                        throw IllegalStateException(
+                            "${fileSpec.label} download was incomplete (${formatMb(fileDownloaded)} of ${formatMb(expectedFileBytes)})."
+                        )
+                    }
+
+                    if (finalFile.exists()) finalFile.delete()
+                    if (!tempFile.renameTo(finalFile)) {
+                        tempFile.delete()
+                        throw IllegalStateException("Failed to save ${fileSpec.fileName} into internal storage.")
+                    }
+
+                    completedBytes += finalFile.length()
+                } finally {
+                    connection?.disconnect()
                 }
             }
 
@@ -160,60 +246,48 @@ class LocalModelManagerImpl(
             _modelStatus.value = ModelStatus.Verifying
             emit(ModelStatus.Verifying)
 
-            if (!tempFile.exists() || tempFile.length() < MIN_VALID_MODEL_BYTES) {
-                tempFile.delete()
-                val err = ModelStatus.Error("Downloaded file was incomplete or corrupted and has been removed.")
+            if (!isBundleComplete(dir)) {
+                val err = ModelStatus.Error("Model bundle verification failed. Please retry the download.")
                 _modelStatus.value = err
                 emit(err)
                 return@flow
             }
 
-            val expectedSha = modelSpec.sha256
-            if (!expectedSha.isNullOrBlank()) {
-                val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
-                if (!actualSha.equals(expectedSha, ignoreCase = true)) {
-                    tempFile.delete()
-                    val err = ModelStatus.Error("Model checksum mismatch. Corrupted download was deleted.")
-                    _modelStatus.value = err
-                    emit(err)
-                    return@flow
-                }
-            }
-
-            if (finalFile.exists()) finalFile.delete()
-            if (!tempFile.renameTo(finalFile)) {
-                tempFile.delete()
-                val err = ModelStatus.Error("Failed to finalize model file in internal storage.")
+            val tokensFile = File(dir, TOKENS_FILE)
+            val tokenLineCount = countLinesAtLeast(tokensFile, MIN_TOKEN_LINES)
+            if (tokenLineCount < MIN_TOKEN_LINES) {
+                tokensFile.delete()
+                val err = ModelStatus.Error("Vocabulary file appears corrupted and was removed. Please retry.")
                 _modelStatus.value = err
                 emit(err)
                 return@flow
             }
 
+            val totalActualBytes = modelSpec.files.sumOf { File(dir, it.fileName).length() }
             val ready = ModelStatus.Ready(
                 modelName = modelSpec.displayName,
-                sizeBytes = finalFile.length(),
-                localPath = finalFile.absolutePath
+                sizeBytes = totalActualBytes,
+                localPath = dir.absolutePath
             )
             _modelStatus.value = ready
             emit(ready)
         } catch (e: Exception) {
-            tempFile.delete()
+            // Keep verified completed files so retry resumes without losing progress; only wipe .part files
+            cleanupTempFiles(dir)
             val err = ModelStatus.Error(
                 message = "Offline model download failed: ${e.message ?: "Check Wi-Fi connection and retry."}",
                 recoverable = true
             )
             _modelStatus.value = err
             emit(err)
-        } finally {
-            connection?.disconnect()
         }
     }.flowOn(Dispatchers.IO)
 
     override fun deleteModel(): AppResult<Unit> = try {
-        cleanupTempFiles()
-        val finalFile = File(modelsRootDir, modelSpec.fileName)
-        if (finalFile.exists()) {
-            finalFile.delete()
+        cleanupLegacySingleFile()
+        val dir = File(modelsRootDir, modelSpec.directoryName)
+        if (dir.exists()) {
+            dir.deleteRecursively()
         }
         _modelStatus.value = ModelStatus.NotDownloaded
         AppResult.Success(Unit)
@@ -221,13 +295,76 @@ class LocalModelManagerImpl(
         AppResult.Failure(ReminderError.UnknownError("Failed to delete offline model: ${e.message}", e))
     }
 
-    private fun cleanupTempFiles() {
-        modelsRootDir.listFiles { file -> file.name.endsWith(".part") }?.forEach { it.delete() }
+    private fun openFollowingRedirects(urlString: String, maxRedirects: Int = 8): HttpURLConnection {
+        var currentUrl = URL(urlString)
+        repeat(maxRedirects) {
+            val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 25_000
+                readTimeout = 60_000
+                instanceFollowRedirects = false // Handle cross-host LFS redirects explicitly
+                setRequestProperty("User-Agent", "VoiceReminderLocal/1.1.0-phase1")
+            }
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_MOVED_PERM ||
+                code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                code == HttpURLConnection.HTTP_SEE_OTHER ||
+                code == 307 ||
+                code == 308
+            ) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) {
+                    throw IllegalStateException("Redirect response missing Location header (HTTP $code)")
+                }
+                currentUrl = URL(currentUrl, location)
+            } else {
+                return conn
+            }
+        }
+        throw IllegalStateException("Too many redirects while downloading offline model")
+    }
+
+    private fun isBundleComplete(dir: File): Boolean {
+        if (!dir.exists() || !dir.isDirectory) return false
+        return modelSpec.files.all { spec ->
+            val file = File(dir, spec.fileName)
+            file.exists() && file.length() >= spec.minValidBytes
+        }
+    }
+
+    private fun countLinesAtLeast(file: File, target: Int): Int {
+        var lines = 0
+        runCatching {
+            BufferedReader(FileReader(file)).use { reader ->
+                while (reader.readLine() != null) {
+                    lines++
+                    if (lines >= target) break
+                }
+            }
+        }
+        return lines
+    }
+
+    private fun cleanupTempFiles(dir: File) {
+        dir.listFiles { file -> file.name.endsWith(".part") }?.forEach { it.delete() }
+    }
+
+    private fun cleanupLegacySingleFile() {
+        val legacy = File(modelsRootDir, LEGACY_SINGLE_FILE)
+        if (legacy.exists()) {
+            legacy.delete()
+        }
     }
 
     private fun formatMb(bytes: Long): String = "${bytes / (1024L * 1024L)} MB"
 
     companion object {
-        private const val MIN_VALID_MODEL_BYTES = 1L * 1024L * 1024L // 1 MB sanity floor
+        const val BUNDLE_DIR_NAME = "sherpa-whisper-base-int8"
+        const val ENCODER_FILE = "base-encoder.int8.onnx"
+        const val DECODER_FILE = "base-decoder.int8.onnx"
+        const val TOKENS_FILE = "base-tokens.txt"
+        private const val HF_BASE_URL = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/main"
+        private const val LEGACY_SINGLE_FILE = "whisper_base_multilingual_quantized.onnx"
+        private const val MIN_TOKEN_LINES = 10_000
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PushPin
@@ -26,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -39,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.voicereminder.local.domain.model.ModelStatus
 import com.voicereminder.local.domain.model.RecurrenceRule
 import com.voicereminder.local.domain.model.ReminderMode
 import com.voicereminder.local.domain.model.SpeechCaptureState
@@ -54,6 +57,9 @@ import java.time.ZonedDateTime
 @Composable
 fun VoiceCaptureSheet(
     draft: CaptureDraftUiState,
+    modelStatus: ModelStatus,
+    onOpenModelSetup: () -> Unit,
+    onVoiceLanguageChanged: (String) -> Unit,
     onDismiss: () -> Unit,
     onStartListening: () -> Unit,
     onStopListening: () -> Unit,
@@ -67,8 +73,9 @@ fun VoiceCaptureSheet(
     onSave: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isListening = draft.speechState is SpeechCaptureState.Listening ||
-        draft.speechState is SpeechCaptureState.Processing
+    val isModelReady = modelStatus is ModelStatus.Ready
+    val isRecording = draft.speechState is SpeechCaptureState.Listening
+    val isProcessing = draft.speechState is SpeechCaptureState.Processing
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -96,50 +103,153 @@ fun VoiceCaptureSheet(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
-                    onClick = { if (isListening) onStopListening() else onStartListening() }
+                    enabled = isModelReady && !isProcessing,
+                    onClick = { if (isRecording) onStopListening() else onStartListening() }
                 ) {
                     Icon(
-                        imageVector = if (isListening) Icons.Default.Stop else Icons.Default.Mic,
+                        imageVector = if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isListening) "Stop" else "Listen")
+                    Text(
+                        when {
+                            isProcessing -> "Wait..."
+                            isRecording -> "Stop"
+                            else -> "Listen"
+                        }
+                    )
                 }
             }
 
-            // Live voice capture banner
+            // One-time setup prompt when the standalone Whisper model is not yet downloaded
+            if (!isModelReady) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Built-in Offline Voice Engine (153 MB)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Text(
+                            text = when (modelStatus) {
+                                is ModelStatus.Downloading -> "Downloading over Wi-Fi: ${modelStatus.currentFileLabel} (${modelStatus.progressPercent}%)"
+                                is ModelStatus.Verifying -> "Verifying downloaded voice engine..."
+                                else -> "Download Whisper once over Wi-Fi so the app understands Egyptian Arabic & English itself — no Xiaomi or Google speech packs needed."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        if (modelStatus is ModelStatus.Downloading) {
+                            LinearProgressIndicator(
+                                progress = { modelStatus.progressPercent / 100f },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Button(onClick = onOpenModelSetup) {
+                            Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                if (modelStatus is ModelStatus.Downloading) "View Download Progress" else "Download Built-in Voice Model"
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Language selector for standalone Whisper decoding
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        "auto" to "Auto (عربي / EN)",
+                        "ar" to "عربي",
+                        "en" to "English"
+                    ).forEach { (code, label) ->
+                        FilterChip(
+                            selected = draft.voiceLanguageMode == code,
+                            enabled = !isRecording && !isProcessing,
+                            onClick = { onVoiceLanguageChanged(code) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+
+            // Live voice capture banner with elapsed time & audio level meter
             when (val state = draft.speechState) {
                 is SpeechCaptureState.Listening -> {
+                    val mins = state.elapsedSeconds / 60
+                    val secs = state.elapsedSeconds % 60
+                    val timerText = String.format("%d:%02d", mins, secs)
+                    val normalizedLevel = ((state.rmsDb + 60f) / 60f).coerceIn(0.03f, 1f)
+
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = "Listening (${state.engineName})...",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (state.partialText.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(4.dp))
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = state.partialText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    text = "Recording locally...",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = timerText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
+                            LinearProgressIndicator(
+                                progress = { normalizedLevel },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = "Speak now — tap Stop when finished (auto-stops after a pause)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         }
                     }
                 }
                 is SpeechCaptureState.Processing -> {
-                    Text(
-                        text = "Processing speech locally (${state.engineName})...",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Transcribing locally with Whisper...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
                 }
                 else -> {}
             }

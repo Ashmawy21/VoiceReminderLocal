@@ -105,6 +105,9 @@ class SettingsViewModel(
     }
 
     fun deleteModel() {
+        downloadJob?.cancel()
+        downloadJob = null
+        container.whisperOnnxSpeechStrategy.releaseRecognizer()
         when (val res = container.syncOfflineModelsUseCase.deleteModel()) {
             is AppResult.Success -> _uiState.update { it.copy(statusMessage = "Offline model removed") }
             is AppResult.Failure -> _uiState.update { it.copy(statusMessage = res.error.message) }

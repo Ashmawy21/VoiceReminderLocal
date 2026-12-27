@@ -13,8 +13,8 @@ android {
         applicationId = "com.voicereminder.local"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1-phase1"
+        versionCode = 3
+        versionName = "1.1.0-phase1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -59,6 +59,23 @@ android {
     }
 }
 
+val sherpaAarFile = file("libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar")
+val sherpaAarUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-static-link-onnxruntime-2.0.3.aar"
+
+val downloadSherpaAar by tasks.registering {
+    outputs.file(sherpaAarFile)
+    onlyIf { !sherpaAarFile.exists() }
+    doLast {
+        sherpaAarFile.parentFile.mkdirs()
+        logger.lifecycle("Downloading Sherpa-ONNX v2.0.3 AAR from $sherpaAarUrl ...")
+        ant.invokeMethod("get", mapOf("src" to sherpaAarUrl, "dest" to sherpaAarFile, "usetimestamp" to false))
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(downloadSherpaAar)
+}
+
 dependencies {
     implementation(project(":domain"))
 
@@ -87,8 +104,8 @@ dependencies {
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
 
-    // On-Device ONNX Runtime (for local Whisper/ONNX speech models)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
+    // Standalone On-Device Whisper Engine (Sherpa-ONNX v2.0.3 with statically linked ONNX Runtime)
+    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar"))
 
     // Testing
     testImplementation("junit:junit:4.13.2")

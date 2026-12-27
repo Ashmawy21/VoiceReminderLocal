@@ -70,17 +70,18 @@ class AppContainer(context: Context) {
         AndroidOnDeviceSpeechStrategy(appContext)
     }
 
-    private val whisperOnnxSpeechStrategy: SpeechRecognitionStrategy by lazy {
+    val whisperOnnxSpeechStrategy: WhisperOnnxSpeechStrategy by lazy {
         WhisperOnnxSpeechStrategy(
-            localModelManager = localModelManager,
-            fallbackStrategy = androidFallbackSpeechStrategy
+            context = appContext,
+            localModelManager = localModelManager
         )
     }
 
     val speechRecognitionStrategy: SpeechRecognitionStrategy by lazy {
         CompositeSpeechRecognitionStrategy(
             primaryStrategy = whisperOnnxSpeechStrategy,
-            fallbackStrategy = androidFallbackSpeechStrategy
+            fallbackStrategy = androidFallbackSpeechStrategy,
+            allowSystemFallback = false
         )
     }
 
