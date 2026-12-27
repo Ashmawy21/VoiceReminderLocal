@@ -70,6 +70,11 @@ class AppContainer(context: Context) {
         AndroidOnDeviceSpeechStrategy(appContext)
     }
 
+    // Gemini Hybrid API Client (zero intermediary servers; user key stored locally)
+    val geminiApiClient: com.voicereminder.local.data.remote.GeminiApiClient by lazy {
+        com.voicereminder.local.data.remote.GeminiApiClient()
+    }
+
     val whisperOnnxSpeechStrategy: WhisperOnnxSpeechStrategy by lazy {
         WhisperOnnxSpeechStrategy(
             context = appContext,
@@ -78,14 +83,15 @@ class AppContainer(context: Context) {
     }
 
     val speechRecognitionStrategy: SpeechRecognitionStrategy by lazy {
-        CompositeSpeechRecognitionStrategy(
-            primaryStrategy = whisperOnnxSpeechStrategy,
-            fallbackStrategy = androidFallbackSpeechStrategy,
-            allowSystemFallback = false
+        com.voicereminder.local.data.stt.GeminiHybridSpeechStrategy(
+            context = appContext,
+            preferencesRepository = preferencesRepository,
+            geminiApiClient = geminiApiClient,
+            offlineWhisperStrategy = whisperOnnxSpeechStrategy
         )
     }
 
-    // Phase 2 swap point: replace with Phase2SlmParserStub(RuleBasedSmartParserStrategy())
+    // Local deterministic fallback parser (also used offline when Gemini is unavailable)
     val intentParserStrategy: IntentParserStrategy by lazy {
         RuleBasedSmartParserStrategy()
     }

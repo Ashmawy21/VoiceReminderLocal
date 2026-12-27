@@ -70,7 +70,12 @@ class MainActivity : ComponentActivity() {
                         onBack = {
                             showSettings = false
                             homeViewModel.refreshBatteryStatus()
+                            homeViewModel.refreshEngineStatus()
                         },
+                        onGeminiToggle = settingsViewModel::setGeminiHybridEnabled,
+                        onGeminiApiKeyChanged = settingsViewModel::onGeminiApiKeyChanged,
+                        onGeminiModelSelected = settingsViewModel::setGeminiModelId,
+                        onTestGeminiConnection = settingsViewModel::testGeminiConnection,
                         onSelectDefaultAdvance = settingsViewModel::setDefaultAdvanceMinutes,
                         onDownloadModel = settingsViewModel::startModelDownload,
                         onCancelDownload = settingsViewModel::cancelModelDownload,
@@ -112,6 +117,7 @@ class MainActivity : ComponentActivity() {
                     if (homeState.captureDraft.isSheetOpen) {
                         VoiceCaptureSheet(
                             draft = homeState.captureDraft,
+                            isGeminiReady = homeState.isGeminiReady,
                             modelStatus = homeState.modelStatus,
                             onOpenModelSetup = {
                                 homeViewModel.closeCaptureSheet()
@@ -135,10 +141,10 @@ class MainActivity : ComponentActivity() {
                     if (homeState.showOnboardingModelDialog) {
                         AlertDialog(
                             onDismissRequest = homeViewModel::dismissOnboardingModelDialog,
-                            title = { Text("Set Up Built-in Voice Engine") },
+                            title = { Text("Enable Gemini Hybrid Mode") },
                             text = {
                                 Text(
-                                    "VoiceReminder Local now uses Whisper Large-v3 Turbo — the highest-accuracy offline Arabic/English speech engine, independent of Xiaomi or Google. Download it once over Wi-Fi (~989 MB) to enable standalone voice capture."
+                                    "For Gemini-level Egyptian Arabic voice recognition & smart text extraction, paste your free Gemini API key in Settings. Your reminders and alarms stay 100% local on your phone, with automatic offline Whisper fallback."
                                 )
                             },
                             confirmButton = {
@@ -146,7 +152,7 @@ class MainActivity : ComponentActivity() {
                                     homeViewModel.dismissOnboardingModelDialog()
                                     showSettings = true
                                 }) {
-                                    Text("Open Model Setup")
+                                    Text("Open Settings")
                                 }
                             },
                             dismissButton = {

@@ -52,7 +52,8 @@ sealed interface SpeechCaptureState {
     ) : SpeechCaptureState
     data class Result(
         val transcript: String,
-        val engineName: String
+        val engineName: String,
+        val preParsedDraft: ParsedReminderDraft? = null
     ) : SpeechCaptureState
     data class Error(
         val error: com.voicereminder.local.domain.result.ReminderError

@@ -39,6 +39,8 @@ data class CaptureDraftUiState(
     val isPastTimeRollover: Boolean = false,
     val advanceSkippedBecausePast: Boolean = false,
     val voiceLanguageMode: String = "ar",
+    val isParsing: Boolean = false,
+    val parsedByLabel: String? = null,
     val isSaving: Boolean = false,
     val errorMessage: String? = null
 )
@@ -49,6 +51,7 @@ data class HomeUiState(
     val untimedReminders: List<Reminder> = emptyList(),
     val completedReminders: List<Reminder> = emptyList(),
     val modelStatus: ModelStatus = ModelStatus.NotDownloaded,
+    val isGeminiReady: Boolean = false,
     val activeSpeechEngineName: String = "",
     val showBatteryBanner: Boolean = false,
     val showOnboardingModelDialog: Boolean = false,
@@ -62,10 +65,12 @@ class HomeViewModel(
 
     private val _uiState = MutableStateFlow(
         HomeUiState(
+            isGeminiReady = container.preferencesRepository.isGeminiReady(),
             activeSpeechEngineName = container.speechRecognitionStrategy.engineName,
             showBatteryBanner = !container.permissionAndBatteryHelper.isIgnoringBatteryOptimizations() &&
                 !container.preferencesRepository.isBatteryBannerDismissed(),
             showOnboardingModelDialog = !container.preferencesRepository.isOnboardingModelPromptSeen() &&
+                !container.preferencesRepository.isGeminiReady() &&
                 container.localModelManager.modelStatus.value !is ModelStatus.Ready
         )
     )
@@ -78,10 +83,11 @@ class HomeViewModel(
         viewModelScope.launch {
             combine(
                 container.reminderRepository.observeAll(),
-                container.localModelManager.modelStatus
-            ) { allReminders, modelStatus ->
-                Pair(allReminders, modelStatus)
-            }.collect { (allReminders, modelStatus) ->
+                container.localModelManager.modelStatus,
+                container.preferencesRepository.observeGeminiHybridEnabled()
+            ) { allReminders, modelStatus, _ ->
+                Triple(allReminders, modelStatus, container.preferencesRepository.isGeminiReady())
+            }.collect { (allReminders, modelStatus, geminiReady) ->
                 val scheduled = allReminders.filter { !it.isCompleted && it.mode == ReminderMode.SCHEDULED }
                 val untimed = allReminders.filter { !it.isCompleted && it.mode == ReminderMode.UNTIMED_NOTE }
                 val completed = allReminders.filter { it.isCompleted }
@@ -92,10 +98,20 @@ class HomeViewModel(
                         untimedReminders = untimed,
                         completedReminders = completed,
                         modelStatus = modelStatus,
+                        isGeminiReady = geminiReady,
                         activeSpeechEngineName = container.speechRecognitionStrategy.engineName
                     )
                 }
             }
+        }
+    }
+
+    fun refreshEngineStatus() {
+        _uiState.update {
+            it.copy(
+                isGeminiReady = container.preferencesRepository.isGeminiReady(),
+                activeSpeechEngineName = container.speechRecognitionStrategy.engineName
+            )
         }
     }
 
@@ -130,7 +146,8 @@ class HomeViewModel(
 
     fun openVoiceCapture(startListeningImmediately: Boolean = true) {
         val defaultAdvance = container.preferencesRepository.getDefaultAdvanceMinutes()
-        val isModelReady = container.localModelManager.modelStatus.value is ModelStatus.Ready
+        val anyVoiceReady = container.preferencesRepository.isGeminiReady() ||
+            container.localModelManager.modelStatus.value is ModelStatus.Ready
         _uiState.update {
             it.copy(
                 captureDraft = CaptureDraftUiState(
@@ -140,7 +157,7 @@ class HomeViewModel(
                 )
             )
         }
-        if (startListeningImmediately && isModelReady) {
+        if (startListeningImmediately && anyVoiceReady) {
             startVoiceListening()
         }
     }
@@ -209,7 +226,12 @@ class HomeViewModel(
                     )
                 }
                 if (state is SpeechCaptureState.Result) {
-                    applySmartParse(state.transcript)
+                    val preParsed = state.preParsedDraft
+                    if (preParsed != null) {
+                        applyParsedDraft(preParsed, sourceLabel = state.engineName)
+                    } else {
+                        applySmartParse(state.transcript)
+                    }
                 }
             }
         }
@@ -217,7 +239,7 @@ class HomeViewModel(
 
     /**
      * Signals the active STT engine to finish recording and run transcription.
-     * Deliberately does NOT cancel [speechJob] or reset state to Idle so Whisper emits Processing -> Result.
+     * Deliberately does NOT cancel [speechJob] or reset state to Idle so Gemini/Whisper emits Processing -> Result.
      */
     fun stopVoiceListening() {
         container.speechRecognitionStrategy.stopListening()
@@ -242,36 +264,82 @@ class HomeViewModel(
     }
 
     fun applySmartParse(text: String = _uiState.value.captureDraft.rawInputText) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) {
+            _uiState.update {
+                it.copy(captureDraft = it.captureDraft.copy(errorMessage = "Please speak or type a reminder first."))
+            }
+            return
+        }
+
+        if (container.preferencesRepository.isGeminiReady()) {
+            _uiState.update {
+                it.copy(captureDraft = it.captureDraft.copy(isParsing = true, errorMessage = null))
+            }
+            viewModelScope.launch {
+                val outcome = container.geminiApiClient.parseTextCommand(
+                    rawText = trimmed,
+                    now = Instant.now(),
+                    zoneId = java.time.ZoneId.systemDefault(),
+                    defaultAdvanceMinutes = container.preferencesRepository.getDefaultAdvanceMinutes(),
+                    apiKey = container.preferencesRepository.getGeminiApiKey(),
+                    modelId = container.preferencesRepository.getGeminiModelId()
+                )
+                when (outcome) {
+                    is com.voicereminder.local.data.remote.GeminiApiClient.ApiOutcome.Success -> {
+                        applyParsedDraft(
+                            draft = outcome.data,
+                            sourceLabel = "Parsed by Gemini (${container.preferencesRepository.getGeminiModelId()})"
+                        )
+                    }
+                    is com.voicereminder.local.data.remote.GeminiApiClient.ApiOutcome.Failure -> {
+                        applyLocalParse(trimmed, sourceLabel = "Local parser (offline fallback)")
+                    }
+                }
+            }
+        } else {
+            applyLocalParse(trimmed, sourceLabel = "Local parser")
+        }
+    }
+
+    private fun applyLocalParse(text: String, sourceLabel: String) {
         when (val result = container.parseVoiceCommandUseCase(text)) {
             is AppResult.Failure -> {
                 _uiState.update {
                     it.copy(
                         captureDraft = it.captureDraft.copy(
                             rawInputText = text,
+                            isParsing = false,
                             errorMessage = result.error.message
                         )
                     )
                 }
             }
-            is AppResult.Success -> {
-                val draft = result.data
-                _uiState.update {
-                    it.copy(
-                        captureDraft = it.captureDraft.copy(
-                            rawInputText = text,
-                            title = draft.title,
-                            mode = draft.mode,
-                            dueAt = draft.dueAt,
-                            advanceMinutes = draft.advanceMinutes,
-                            recurrence = draft.recurrence,
-                            isPastTimeRollover = draft.isPastTimeRollover,
-                            advanceSkippedBecausePast = draft.advanceSkippedBecausePast,
-                            isPinnedNotification = draft.mode == ReminderMode.UNTIMED_NOTE,
-                            errorMessage = null
-                        )
-                    )
-                }
-            }
+            is AppResult.Success -> applyParsedDraft(result.data, sourceLabel)
+        }
+    }
+
+    private fun applyParsedDraft(
+        draft: com.voicereminder.local.domain.model.ParsedReminderDraft,
+        sourceLabel: String
+    ) {
+        _uiState.update {
+            it.copy(
+                captureDraft = it.captureDraft.copy(
+                    rawInputText = draft.rawTranscript,
+                    title = draft.title,
+                    mode = draft.mode,
+                    dueAt = draft.dueAt,
+                    advanceMinutes = draft.advanceMinutes,
+                    recurrence = draft.recurrence,
+                    isPastTimeRollover = draft.isPastTimeRollover,
+                    advanceSkippedBecausePast = draft.advanceSkippedBecausePast,
+                    isPinnedNotification = draft.mode == ReminderMode.UNTIMED_NOTE,
+                    isParsing = false,
+                    parsedByLabel = sourceLabel,
+                    errorMessage = null
+                )
+            )
         }
     }
 

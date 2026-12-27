@@ -115,6 +115,7 @@ fun HomeScreen(
                             fontWeight = FontWeight.Bold
                         )
                         OfflineStatusBadge(
+                            isGeminiReady = uiState.isGeminiReady,
                             modelStatus = uiState.modelStatus,
                             onClick = onOpenSettings
                         )
@@ -219,14 +220,17 @@ fun HomeScreen(
 
 @Composable
 private fun OfflineStatusBadge(
+    isGeminiReady: Boolean,
     modelStatus: ModelStatus,
     onClick: () -> Unit
 ) {
-    val (label, dotColor) = when (modelStatus) {
-        is ModelStatus.Ready -> "100% Offline • Whisper Turbo Ready" to MaterialTheme.colorScheme.primary
-        is ModelStatus.Downloading -> "Downloading Voice Engine (${modelStatus.progressPercent}%)..." to MaterialTheme.colorScheme.tertiary
-        is ModelStatus.Verifying -> "Verifying Built-in Voice Engine..." to MaterialTheme.colorScheme.tertiary
-        else -> "Voice Engine Not Downloaded • Tap to Set Up" to MaterialTheme.colorScheme.tertiary
+    val (label, dotColor) = when {
+        isGeminiReady && modelStatus is ModelStatus.Ready -> "Gemini Hybrid • Offline Whisper Backup Ready" to MaterialTheme.colorScheme.primary
+        isGeminiReady -> "Gemini Hybrid Active • Local Alarms & DB" to MaterialTheme.colorScheme.primary
+        modelStatus is ModelStatus.Ready -> "100% Offline • Whisper Turbo Ready" to MaterialTheme.colorScheme.primary
+        modelStatus is ModelStatus.Downloading -> "Downloading Voice Engine (${modelStatus.progressPercent}%)..." to MaterialTheme.colorScheme.tertiary
+        modelStatus is ModelStatus.Verifying -> "Verifying Built-in Voice Engine..." to MaterialTheme.colorScheme.tertiary
+        else -> "Tap to Add Gemini Key or Offline Model" to MaterialTheme.colorScheme.tertiary
     }
 
     Row(

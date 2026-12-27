@@ -57,6 +57,7 @@ import java.time.ZonedDateTime
 @Composable
 fun VoiceCaptureSheet(
     draft: CaptureDraftUiState,
+    isGeminiReady: Boolean,
     modelStatus: ModelStatus,
     onOpenModelSetup: () -> Unit,
     onVoiceLanguageChanged: (String) -> Unit,
@@ -74,6 +75,7 @@ fun VoiceCaptureSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isModelReady = modelStatus is ModelStatus.Ready
+    val isAnyVoiceReady = isGeminiReady || isModelReady
     val isRecording = draft.speechState is SpeechCaptureState.Listening
     val isProcessing = draft.speechState is SpeechCaptureState.Processing
 
@@ -103,7 +105,7 @@ fun VoiceCaptureSheet(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
-                    enabled = isModelReady && !isProcessing,
+                    enabled = isAnyVoiceReady && !isProcessing && !draft.isParsing,
                     onClick = { if (isRecording) onStopListening() else onStartListening() }
                 ) {
                     Icon(
@@ -122,8 +124,8 @@ fun VoiceCaptureSheet(
                 }
             }
 
-            // One-time setup prompt when the standalone Whisper model is not yet downloaded
-            if (!isModelReady) {
+            // Show setup prompt only when neither Gemini nor local Whisper is ready
+            if (!isAnyVoiceReady) {
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer,
                     shape = RoundedCornerShape(12.dp),
@@ -134,16 +136,16 @@ fun VoiceCaptureSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Whisper Large-v3 Turbo Offline (~989 MB)",
+                            text = "Set Up Voice Recognition",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                         Text(
                             text = when (modelStatus) {
-                                is ModelStatus.Downloading -> "Downloading over Wi-Fi: ${modelStatus.currentFileLabel} (${modelStatus.progressPercent}%)"
+                                is ModelStatus.Downloading -> "Downloading offline backup: ${modelStatus.currentFileLabel} (${modelStatus.progressPercent}%)"
                                 is ModelStatus.Verifying -> "Verifying downloaded voice engine..."
-                                else -> "Download the highest-accuracy offline Whisper model once over Wi-Fi so Egyptian Arabic & English work inside the app — no Xiaomi or Google packs needed."
+                                else -> "Recommended: add your free Gemini API key in Settings for Gemini-level Egyptian Arabic accuracy & smart text processing. You can also download the offline Whisper backup."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -157,11 +159,26 @@ fun VoiceCaptureSheet(
                         Button(onClick = onOpenModelSetup) {
                             Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                if (modelStatus is ModelStatus.Downloading) "View Download Progress" else "Download Built-in Voice Model"
-                            )
+                            Text("Open Voice & Gemini Settings")
                         }
                     }
+                }
+            } else if (isGeminiReady) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (isModelReady) {
+                            "Gemini Hybrid Active • Offline Whisper ready as backup"
+                        } else {
+                            "Gemini Hybrid Active • Voice + smart text extraction"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
                 }
             } else {
                 // Language selector for standalone Whisper decoding
@@ -170,8 +187,8 @@ fun VoiceCaptureSheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     listOf(
-                        "auto" to "Auto (عربي / EN)",
                         "ar" to "عربي",
+                        "auto" to "Auto (عربي / EN)",
                         "en" to "English"
                     ).forEach { (code, label) ->
                         FilterChip(
@@ -242,7 +259,7 @@ fun VoiceCaptureSheet(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Transcribing locally with Whisper...",
+                                text = "Processing with ${state.engineName}...",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 fontWeight = FontWeight.SemiBold
@@ -266,11 +283,18 @@ fun VoiceCaptureSheet(
 
             OutlinedButton(
                 onClick = onParseNow,
+                enabled = !draft.isParsing && !isProcessing,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Extract Time & Clean Title Locally")
+                Text(
+                    when {
+                        draft.isParsing -> "Processing smartly..."
+                        isGeminiReady -> "Smart Extract with Gemini"
+                        else -> "Extract Time & Clean Title Locally"
+                    }
+                )
             }
 
             // Clean formatted title
@@ -278,6 +302,9 @@ fun VoiceCaptureSheet(
                 value = draft.title,
                 onValueChange = onTitleChanged,
                 label = { Text("Reminder Title") },
+                supportingText = if (!draft.parsedByLabel.isNullOrBlank()) {
+                    { Text(draft.parsedByLabel) }
+                } else null,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )

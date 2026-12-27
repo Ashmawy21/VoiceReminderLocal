@@ -49,6 +49,10 @@ import com.voicereminder.local.domain.model.ModelStatus
 fun SettingsScreen(
     uiState: SettingsUiState,
     onBack: () -> Unit,
+    onGeminiToggle: (Boolean) -> Unit,
+    onGeminiApiKeyChanged: (String) -> Unit,
+    onGeminiModelSelected: (String) -> Unit,
+    onTestGeminiConnection: () -> Unit,
     onSelectDefaultAdvance: (Int) -> Unit,
     onDownloadModel: () -> Unit,
     onCancelDownload: () -> Unit,
@@ -71,7 +75,7 @@ fun SettingsScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Settings & Offline Models") },
+                title = { Text("Settings & AI Engines") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -88,7 +92,84 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Offline Speech Model Manager
+            // 0. Gemini Smart Mode (Hybrid)
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Gemini Smart Mode (Hybrid)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Gemini-level Egyptian Arabic STT & smart text processing. Falls back offline automatically.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = uiState.geminiHybridEnabled,
+                            onCheckedChange = onGeminiToggle
+                        )
+                    }
+
+                    androidx.compose.material3.OutlinedTextField(
+                        value = uiState.geminiApiKey,
+                        onValueChange = onGeminiApiKeyChanged,
+                        label = { Text("Your Gemini API Key (aistudio.google.com)") },
+                        placeholder = { Text("AIza...") },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash").forEach { modelId ->
+                            FilterChip(
+                                selected = uiState.geminiModelId == modelId,
+                                onClick = { onGeminiModelSelected(modelId) },
+                                label = { Text(modelId) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onTestGeminiConnection,
+                            enabled = !uiState.isTestingGemini && uiState.geminiApiKey.isNotBlank()
+                        ) {
+                            Text(if (uiState.isTestingGemini) "Testing..." else "Test API Key")
+                        }
+                        Text(
+                            text = if (uiState.geminiHybridEnabled && uiState.geminiApiKey.isNotBlank()) {
+                                "Stored locally on device"
+                            } else {
+                                "Free key at aistudio.google.com/apikey"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // 1. Offline Speech Model Manager (Automatic Fallback)
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -100,7 +181,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Offline Arabic / Egyptian Voice Model",
+                        text = "Offline Backup Voice Model (Whisper)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )

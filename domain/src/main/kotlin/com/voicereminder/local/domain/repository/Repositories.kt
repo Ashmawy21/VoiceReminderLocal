@@ -26,4 +26,16 @@ interface PreferencesRepository {
 
     fun isOnboardingModelPromptSeen(): Boolean
     fun setOnboardingModelPromptSeen(seen: Boolean)
+
+    fun observeGeminiHybridEnabled(): Flow<Boolean>
+    fun isGeminiHybridEnabled(): Boolean
+    fun setGeminiHybridEnabled(enabled: Boolean)
+
+    fun getGeminiApiKey(): String
+    fun setGeminiApiKey(apiKey: String)
+
+    fun getGeminiModelId(): String
+    fun setGeminiModelId(modelId: String)
+
+    fun isGeminiReady(): Boolean = isGeminiHybridEnabled() && getGeminiApiKey().isNotBlank()
 }

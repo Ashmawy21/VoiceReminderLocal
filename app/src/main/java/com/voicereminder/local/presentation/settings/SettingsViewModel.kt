@@ -22,6 +22,10 @@ data class SettingsUiState(
     val availableStorageMb: Long = 0L,
     val canScheduleExactAlarms: Boolean = true,
     val isIgnoringBatteryOptimizations: Boolean = false,
+    val geminiHybridEnabled: Boolean = true,
+    val geminiApiKey: String = "",
+    val geminiModelId: String = "gemini-2.5-flash",
+    val isTestingGemini: Boolean = false,
     val activeSpeechEngineName: String = "",
     val activeParserName: String = "",
     val statusMessage: String? = null
@@ -39,6 +43,9 @@ class SettingsViewModel(
             availableStorageMb = container.localModelManager.getAvailableStorageBytes() / (1024L * 1024L),
             canScheduleExactAlarms = container.permissionAndBatteryHelper.canScheduleExactAlarms(),
             isIgnoringBatteryOptimizations = container.permissionAndBatteryHelper.isIgnoringBatteryOptimizations(),
+            geminiHybridEnabled = container.preferencesRepository.isGeminiHybridEnabled(),
+            geminiApiKey = container.preferencesRepository.getGeminiApiKey(),
+            geminiModelId = container.preferencesRepository.getGeminiModelId(),
             activeSpeechEngineName = container.speechRecognitionStrategy.engineName,
             activeParserName = container.intentParserStrategy.parserName
         )
@@ -51,17 +58,76 @@ class SettingsViewModel(
         viewModelScope.launch {
             combine(
                 container.preferencesRepository.observeDefaultAdvanceMinutes(),
-                container.localModelManager.modelStatus
-            ) { defaultAdv, modelStatus ->
-                Pair(defaultAdv, modelStatus)
-            }.collect { (defaultAdv, modelStatus) ->
+                container.localModelManager.modelStatus,
+                container.preferencesRepository.observeGeminiHybridEnabled()
+            ) { defaultAdv, modelStatus, geminiEnabled ->
+                Triple(defaultAdv, modelStatus, geminiEnabled)
+            }.collect { (defaultAdv, modelStatus, geminiEnabled) ->
                 _uiState.update {
                     it.copy(
                         defaultAdvanceMinutes = defaultAdv,
                         modelStatus = modelStatus,
+                        geminiHybridEnabled = geminiEnabled,
                         availableStorageMb = container.localModelManager.getAvailableStorageBytes() / (1024L * 1024L),
                         activeSpeechEngineName = container.speechRecognitionStrategy.engineName
                     )
+                }
+            }
+        }
+    }
+
+    fun setGeminiHybridEnabled(enabled: Boolean) {
+        container.preferencesRepository.setGeminiHybridEnabled(enabled)
+        _uiState.update {
+            it.copy(
+                geminiHybridEnabled = enabled,
+                activeSpeechEngineName = container.speechRecognitionStrategy.engineName,
+                statusMessage = if (enabled) "Gemini Hybrid enabled" else "Switched to 100% offline mode"
+            )
+        }
+    }
+
+    fun onGeminiApiKeyChanged(key: String) {
+        _uiState.update { it.copy(geminiApiKey = key) }
+        container.preferencesRepository.setGeminiApiKey(key)
+        _uiState.update {
+            it.copy(activeSpeechEngineName = container.speechRecognitionStrategy.engineName)
+        }
+    }
+
+    fun setGeminiModelId(modelId: String) {
+        container.preferencesRepository.setGeminiModelId(modelId)
+        _uiState.update {
+            it.copy(
+                geminiModelId = modelId,
+                statusMessage = "Gemini model set to $modelId"
+            )
+        }
+    }
+
+    fun testGeminiConnection() {
+        val key = _uiState.value.geminiApiKey.trim()
+        val modelId = _uiState.value.geminiModelId
+        container.preferencesRepository.setGeminiApiKey(key)
+        _uiState.update { it.copy(isTestingGemini = true) }
+        viewModelScope.launch {
+            when (val res = container.geminiApiClient.testConnection(key, modelId)) {
+                is com.voicereminder.local.data.remote.GeminiApiClient.ApiOutcome.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isTestingGemini = false,
+                            activeSpeechEngineName = container.speechRecognitionStrategy.engineName,
+                            statusMessage = res.data
+                        )
+                    }
+                }
+                is com.voicereminder.local.data.remote.GeminiApiClient.ApiOutcome.Failure -> {
+                    _uiState.update {
+                        it.copy(
+                            isTestingGemini = false,
+                            statusMessage = res.message
+                        )
+                    }
                 }
             }
         }
@@ -79,7 +145,10 @@ class SettingsViewModel(
                 canScheduleExactAlarms = container.permissionAndBatteryHelper.canScheduleExactAlarms(),
                 isIgnoringBatteryOptimizations = container.permissionAndBatteryHelper.isIgnoringBatteryOptimizations(),
                 availableStorageMb = container.localModelManager.getAvailableStorageBytes() / (1024L * 1024L),
-                activeSpeechEngineName = container.speechRecognitionStrategy.engineName
+                activeSpeechEngineName = container.speechRecognitionStrategy.engineName,
+                geminiApiKey = container.preferencesRepository.getGeminiApiKey(),
+                geminiModelId = container.preferencesRepository.getGeminiModelId(),
+                geminiHybridEnabled = container.preferencesRepository.isGeminiHybridEnabled()
             )
         }
     }

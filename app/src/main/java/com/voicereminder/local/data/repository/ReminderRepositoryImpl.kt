@@ -58,6 +58,7 @@ class ReminderRepositoryImpl(
 class SharedPrefsPreferencesRepository(context: Context) : PreferencesRepository {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val defaultAdvanceFlow = MutableStateFlow(getDefaultAdvanceMinutes())
+    private val geminiHybridEnabledFlow = MutableStateFlow(isGeminiHybridEnabled())
 
     override fun observeDefaultAdvanceMinutes(): Flow<Int> = defaultAdvanceFlow.asStateFlow()
 
@@ -84,11 +85,41 @@ class SharedPrefsPreferencesRepository(context: Context) : PreferencesRepository
         prefs.edit().putBoolean(KEY_ONBOARDING_MODEL_PROMPT_SEEN, seen).apply()
     }
 
+    override fun observeGeminiHybridEnabled(): Flow<Boolean> = geminiHybridEnabledFlow.asStateFlow()
+
+    override fun isGeminiHybridEnabled(): Boolean =
+        prefs.getBoolean(KEY_GEMINI_HYBRID_ENABLED, true)
+
+    override fun setGeminiHybridEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GEMINI_HYBRID_ENABLED, enabled).apply()
+        geminiHybridEnabledFlow.value = enabled
+    }
+
+    override fun getGeminiApiKey(): String =
+        prefs.getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty()
+
+    override fun setGeminiApiKey(apiKey: String) {
+        prefs.edit().putString(KEY_GEMINI_API_KEY, apiKey.trim()).apply()
+    }
+
+    override fun getGeminiModelId(): String =
+        prefs.getString(KEY_GEMINI_MODEL_ID, DEFAULT_GEMINI_MODEL_ID)?.trim()
+            .takeIf { !it.isNullOrBlank() } ?: DEFAULT_GEMINI_MODEL_ID
+
+    override fun setGeminiModelId(modelId: String) {
+        val clean = modelId.trim().ifBlank { DEFAULT_GEMINI_MODEL_ID }
+        prefs.edit().putString(KEY_GEMINI_MODEL_ID, clean).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "voice_reminder_local_prefs"
         private const val KEY_DEFAULT_ADVANCE_MINUTES = "default_advance_minutes"
         private const val KEY_BATTERY_BANNER_DISMISSED = "battery_banner_dismissed"
         private const val KEY_ONBOARDING_MODEL_PROMPT_SEEN = "onboarding_model_prompt_seen"
+        private const val KEY_GEMINI_HYBRID_ENABLED = "gemini_hybrid_enabled"
+        private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+        private const val KEY_GEMINI_MODEL_ID = "gemini_model_id"
         const val DEFAULT_ADVANCE_MINUTES = 15
+        const val DEFAULT_GEMINI_MODEL_ID = "gemini-2.5-flash"
     }
 }

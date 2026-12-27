@@ -234,9 +234,29 @@ class WhisperOnnxSpeechStrategy(
 
         emit(SpeechCaptureState.Processing(engineName = engineName))
 
-        val transcriptResult = try {
-            val samples = samplesBuffer.toFloatArray()
-            withContext(Dispatchers.Default) {
+        val transcriptResult = transcribeSamples(samplesBuffer.toFloatArray(), localeTag)
+        when (transcriptResult) {
+            is com.voicereminder.local.domain.result.AppResult.Success ->
+                emit(SpeechCaptureState.Result(transcript = transcriptResult.data, engineName = engineName))
+            is com.voicereminder.local.domain.result.AppResult.Failure ->
+                emit(SpeechCaptureState.Error(transcriptResult.error))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    /**
+     * Transcribes pre-recorded 16 kHz mono float samples in [-1, 1] locally with Whisper.
+     * Reused by [GeminiHybridSpeechStrategy] for seamless offline fallback on the same audio.
+     */
+    suspend fun transcribeSamples(
+        samples: FloatArray,
+        localeTag: String
+    ): com.voicereminder.local.domain.result.AppResult<String> {
+        val modelDir = localModelManager.getModelDirectoryPath()
+            ?: return com.voicereminder.local.domain.result.AppResult.Failure(
+                ReminderError.SpeechEngineUnavailable("Offline Whisper model is not downloaded.")
+            )
+        return try {
+            val cleaned = withContext(Dispatchers.Default) {
                 val rec = getOrCreateRecognizer(modelDir)
                 val stream = rec.createStream()
                 try {
@@ -259,23 +279,19 @@ class WhisperOnnxSpeechStrategy(
                     stream.release()
                 }
             }
+            if (cleaned.isEmpty()) {
+                com.voicereminder.local.domain.result.AppResult.Failure(ReminderError.EmptyTranscript())
+            } else {
+                com.voicereminder.local.domain.result.AppResult.Success(cleaned)
+            }
         } catch (e: Exception) {
-            emit(
-                SpeechCaptureState.Error(
-                    ReminderError.SpeechEngineUnavailable(
-                        "Local Whisper transcription failed: ${e.message ?: "unknown error"}. Try again or type manually."
-                    )
+            com.voicereminder.local.domain.result.AppResult.Failure(
+                ReminderError.SpeechEngineUnavailable(
+                    "Local Whisper transcription failed: ${e.message ?: "unknown error"}. Try again or type manually."
                 )
             )
-            return@flow
         }
-
-        if (transcriptResult.isEmpty()) {
-            emit(SpeechCaptureState.Error(ReminderError.EmptyTranscript()))
-        } else {
-            emit(SpeechCaptureState.Result(transcript = transcriptResult, engineName = engineName))
-        }
-    }.flowOn(Dispatchers.IO)
+    }
 
     override fun stopListening() {
         // Signal recording loop to exit and proceed to Whisper decoding
