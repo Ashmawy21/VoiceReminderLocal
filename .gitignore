@@ -1,0 +1,31 @@
+# Gradle & Build outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+.gradle/
+build/
+app/build/
+domain/build/
+captures/
+.cxx/
+
+# Local environment & signing
+local.properties
+*.jks
+*.keystore
+
+# IDE & OS caches
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.hprof
+
+# Downloaded offline models (never commit large weights)
+models/
+*.onnx
+*.bin
+*.gguf
+*.tflite
+*.part
